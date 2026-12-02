@@ -123,3 +123,5 @@ Press `?` in the app for the full shortcut list.
 ## License
 
 Flowboard is free for personal and other noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE). It is source-available, not open source: commercial use needs a separate license, by agreement. To ask about one, contact me through [my GitHub profile](https://github.com/kashihashi95).
+
+One exception: anyone, including a company, may use Flowboard free of charge to run, take or facilitate the training module [Keep AI Coding Agents Consistent with a Source-of-Truth Board](https://github.com/kashihashi95/agent-source-of-truth-training) and its lab. The exact wording is at the top of [LICENSE](LICENSE).
