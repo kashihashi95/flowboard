@@ -13,7 +13,7 @@ import { newSim, reheat, step as physicsStep } from './physics'
 import { tidyUp } from './layout'
 import { buildIndex, groupHits, hitFocus, hitRects, search, snippet, uniteRects, type Hit } from './search'
 import { crossingColors } from './crossing'
-import { exists, fileIn, forgetRecent, hasAccess, listBoards, pickWorkspace, recentWorkspaces, requestAccess, savedWorkspace, useWorkspace as makeCurrentWorkspace, workspaceSupported, writeFile, type WorkspaceFile } from './workspace'
+import { canWrite, exists, fileIn, forgetRecent, hasAccess, isLocalPage, listBoards, pickOpenFile, pickSaveFile, pickWorkspace, recentWorkspaces, requestAccess, savedWorkspace, useWorkspace as makeCurrentWorkspace, workspaceSupported, writeFile, type WorkspaceFile } from './workspace'
 import { WorkspacePanel } from './WorkspacePanel'
 import { isImageFile, loadImage } from './images'
 import {
@@ -892,7 +892,7 @@ export default function App() {
   const [wsAccess, setWsAccess] = useState(false)
   const [wsFiles, setWsFiles] = useState<WorkspaceFile[] | null>(null)
   /** The workspace file the board was opened from or last saved to. */
-  const [currentFile, setCurrentFile] = useState<{ handle: FileSystemFileHandle; path: string } | null>(null)
+  const [currentFile, setCurrentFile] = useState<{ handle: FileSystemFileHandle; path: string; picked?: boolean } | null>(null)
 
   // Track points: snapshots of the board the user marks with "Start track".
   // The latest one is the ghost copy that Diff compares against.
@@ -1005,7 +1005,7 @@ export default function App() {
   )
 
   const openFile = useCallback(
-    async (file: File, source?: { handle: FileSystemFileHandle; path: string }) => {
+    async (file: File, source?: { handle: FileSystemFileHandle; path: string; picked?: boolean }) => {
       try {
         const text = await file.text()
         let d: Doc
@@ -1197,6 +1197,9 @@ export default function App() {
 
   const allowWorkspace = useCallback(async () => {
     if (!wsDir) return false
+    // Opened from the computer: Chrome never shows the prompt that would ask again,
+    // so don't wait on it (saving and opening use the system dialogs instead).
+    if (isLocalPage()) return false
     flash(`Asking your browser to let Flowboard use ${wsDir.name}. Look for the prompt near the address bar.`)
     const ok = await requestAccess(wsDir).catch(() => false)
     if (!ok) flash(`Flowboard wasn't allowed to use ${wsDir.name}.`)
@@ -1216,43 +1219,90 @@ export default function App() {
   )
 
   const saveTo = useCallback(
-    async (target: { handle: FileSystemFileHandle; path: string }) => {
+    async (target: { handle: FileSystemFileHandle; path: string; picked?: boolean }): Promise<boolean> => {
       try {
         await writeFile(target.handle, boardText(target.path))
         setCurrentFile(target)
         save({ doc: docRef.current, view: viewRef.current, title })
-        flash(`Saved to ${wsDir?.name ?? ''}/${target.path}`)
-        if (wsDir) refreshFiles(wsDir)
+        // A file picked in the Save or Open dialog may be anywhere, not in the workspace.
+        flash(wsAccess && wsDir && !target.picked ? `Saved to ${wsDir.name}/${target.path}` : `Saved ${target.path}`)
+        if (wsDir && wsAccess) refreshFiles(wsDir)
+        return true
       } catch {
-        flash(`Couldn't save ${target.path}. Check the folder still exists and Flowboard may use it.`)
+        if (!isLocalPage()) flash(`Couldn't save ${target.path}. Check the folder still exists and Flowboard may use it.`)
+        return false
       }
     },
-    [boardText, docRef, flash, refreshFiles, title, wsDir],
+    [boardText, docRef, flash, refreshFiles, title, wsAccess, wsDir],
+  )
+
+  /** Save through the system Save dialog (a page opened from the computer can't reuse the folder). */
+  const saveByDialog = useCallback(
+    async (name: string) => {
+      try {
+        const handle = await pickSaveFile(name, currentFile?.handle ?? wsDir ?? undefined)
+        if (handle && !(await saveTo({ handle, path: handle.name, picked: true }))) flash(`Couldn't save ${handle.name}.`)
+      } catch {
+        flash('This browser has no Save dialog for pages. Use Menu → Export board instead.')
+      }
+    },
+    [currentFile, flash, saveTo, wsDir],
+  )
+
+  /** Open a chart through the system Open dialog; Ctrl+S then saves back to it. */
+  const openByDialog = useCallback(async () => {
+    setPopover(null)
+    try {
+      const handle = await pickOpenFile(currentFile?.handle ?? wsDir ?? undefined)
+      if (handle) await openFile(await handle.getFile(), { handle, path: handle.name, picked: true })
+    } catch {
+      flash('Couldn\u2019t open that file.')
+    }
+  }, [currentFile, flash, openFile, wsDir])
+
+  /** On a page opened from the computer without folder access: the open file if
+   *  Flowboard may still write it, else the Save dialog. */
+  const saveLocal = useCallback(
+    async (ask: boolean, suggested?: string) => {
+      const name = suggested ?? currentFile?.path.split('/').pop() ?? `${safeName(title)}.md`
+      if (!ask && currentFile && (await canWrite(currentFile.handle)) && (await saveTo(currentFile))) return
+      await saveByDialog(name)
+    },
+    [currentFile, saveByDialog, saveTo, title],
   )
 
   const saveAs = useCallback(async () => {
     if (!wsDir) return setPopover('workspace')
+    if (!wsAccess && isLocalPage()) return saveLocal(true)
     if (!wsAccess && !(await allowWorkspace())) return
     const typed = window.prompt('Save as (in your workspace folder):', currentFile?.path.split('/').pop() ?? `${safeName(title)}.md`)
     if (!typed?.trim()) return
     const name = /\.(md|markdown|json)$/i.test(typed.trim()) ? typed.trim() : `${typed.trim()}.md`
     if (/[\\/]/.test(name)) return flash('Use a plain file name; it is saved in the workspace folder.')
     if (name !== currentFile?.path && (await exists(wsDir, name)) && !window.confirm(`${name} already exists. Replace it?`)) return
-    await saveTo({ handle: await fileIn(wsDir, name), path: name })
-  }, [allowWorkspace, currentFile, flash, saveTo, title, wsAccess, wsDir])
+    const ok = await fileIn(wsDir, name).then((handle) => saveTo({ handle, path: name }), () => false)
+    if (!ok && isLocalPage()) await saveLocal(true, name)
+  }, [allowWorkspace, currentFile, flash, saveLocal, saveTo, title, wsAccess, wsDir])
 
   /** Ctrl+S with a workspace: back to the open file, or a new one named after the board. */
   const saveWorkspace = useCallback(async () => {
     if (!wsDir) return false
+    if (!wsAccess && isLocalPage()) {
+      await saveLocal(false)
+      return true
+    }
     if (!wsAccess && !(await allowWorkspace())) return true
-    if (currentFile) await saveTo(currentFile)
+    let ok: boolean
+    if (currentFile) ok = await saveTo(currentFile)
     else {
       const name = `${safeName(title)}.md`
       if ((await exists(wsDir, name)) && !window.confirm(`${name} already exists in your workspace. Replace it?`)) return true
-      await saveTo({ handle: await fileIn(wsDir, name), path: name })
+      ok = await fileIn(wsDir, name).then((handle) => saveTo({ handle, path: name }), () => false)
     }
+    // Opened from the computer, folder picked but Chrome refused writing to it: use the Save dialog.
+    if (!ok && isLocalPage()) await saveLocal(true)
     return true
-  }, [allowWorkspace, currentFile, saveTo, title, wsAccess, wsDir])
+  }, [allowWorkspace, currentFile, saveLocal, saveTo, title, wsAccess, wsDir])
 
   /** Put an exported file in the workspace folder; false when there isn't one to use. */
   const exportToWorkspace = useCallback(
@@ -2939,7 +2989,7 @@ export default function App() {
         <span className="brand">Flowboard</span>
         <span className="slash">/</span>
         {currentFile && (
-          <span className="filepath" title={`Saved in ${wsDir?.name ?? 'workspace'}/${currentFile.path}`}>
+          <span className="filepath" title={currentFile.picked ? `Saved as ${currentFile.path}` : `Saved in ${wsDir?.name ?? 'workspace'}/${currentFile.path}`}>
             {currentFile.path}
           </span>
         )}
@@ -3260,6 +3310,8 @@ export default function App() {
           current={currentFile?.path ?? null}
           onChoose={chooseWorkspace}
           onAllow={allowWorkspace}
+          local={isLocalPage()}
+          onOpenDialog={() => void openByDialog()}
           onOpen={openFromWorkspace}
           onSave={() => void saveWorkspace()}
           onSaveAs={() => void saveAs()}

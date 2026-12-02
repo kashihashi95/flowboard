@@ -159,3 +159,45 @@ export async function pathIn(dir: Dir, handle: FileH): Promise<string | null> {
   const parts = await (dir as unknown as { resolve(h: FileSystemHandle): Promise<string[] | null> }).resolve(handle)
   return parts ? parts.join('/') : null
 }
+
+// ---------- local pages ----------
+// Chrome can't give folder access back to a page opened from the computer
+// (file://): the prompt that asks again never shows. There, saving and opening
+// go through the system's own Save and Open dialogs, which always show and
+// give access to the one file picked.
+
+export const isLocalPage = () => typeof location !== 'undefined' && location.protocol === 'file:'
+
+const BOARD_TYPES = [{ description: 'Flowboard chart', accept: { 'text/markdown': ['.md', '.markdown'], 'text/html': ['.html', '.htm'], 'application/json': ['.json'] } }]
+
+/** Flowboard may write this file now, without asking. */
+export async function canWrite(handle: FileH): Promise<boolean> {
+  try {
+    return (await (handle as unknown as WithPerm).queryPermission({ mode: 'readwrite' })) === 'granted'
+  } catch {
+    return false
+  }
+}
+
+/** The system Save dialog; null when closed. */
+export async function pickSaveFile(suggestedName: string, startIn?: FileSystemHandle): Promise<FileH | null> {
+  try {
+    const pick = (window as unknown as { showSaveFilePicker(o: object): Promise<FileH> }).showSaveFilePicker
+    return await pick({ suggestedName, types: BOARD_TYPES, id: 'flowboard-file', ...(startIn ? { startIn } : { startIn: 'documents' }) })
+  } catch (err) {
+    if ((err as DOMException)?.name === 'AbortError') return null
+    throw err
+  }
+}
+
+/** The system Open dialog; null when closed. */
+export async function pickOpenFile(startIn?: FileSystemHandle): Promise<FileH | null> {
+  try {
+    const pick = (window as unknown as { showOpenFilePicker(o: object): Promise<FileH[]> }).showOpenFilePicker
+    const [h] = await pick({ types: BOARD_TYPES, id: 'flowboard-file', ...(startIn ? { startIn } : { startIn: 'documents' }) })
+    return h ?? null
+  } catch (err) {
+    if ((err as DOMException)?.name === 'AbortError') return null
+    throw err
+  }
+}
