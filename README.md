@@ -119,6 +119,21 @@ Press `?` in the app for the full shortcut list.
 | `src/App.tsx` | Canvas interaction, toolbars, style bar, dialogs |
 | `src/exporter.ts` | SVG, PNG, JPG and PDF rendering, downloads, clipboard |
 | `src/ExportPanel.tsx` | The export dialog |
+| `src/bigexport.ts` | Full-detail PNG and PDF of large boards, drawn in tiles and stitched |
+| `src/layout.ts` | Layered flowchart layout: Tidy up, and boards written without positions |
+| `src/route.ts` | Routes connectors around shapes and words, in separate lanes |
+| `src/physics.ts` | Physics: the force layout (connected shapes pull together, others push apart) |
+| `src/crossing.ts` | Gives crossing connectors of the same color a color of their own |
+| `src/mdformat.ts` | Flowboard Markdown: reading and writing boards as text |
+| `src/markdown.ts` | The .md file: Mermaid preview for Obsidian plus the board in Flowboard Markdown |
+| `src/history.ts` | The hidden history block at the end of a .md (timeline, view, toggles) |
+| `src/workspace.ts` | Workspace folders through the File System Access API |
+| `src/WorkspacePanel.tsx` | The Workspace panel |
+| `src/diff.ts` | How a newer board differs from an older one (Diff) |
+| `src/tracks.ts` | Track points, stored in IndexedDB |
+| `src/TimelinePanel.tsx` | The Timeline panel |
+| `src/search.ts` | Find on the board |
+| `src/version.ts` | This build's version and Check for updates |
 
 ## License
 
