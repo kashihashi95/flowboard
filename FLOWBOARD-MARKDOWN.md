@@ -117,6 +117,7 @@ Attributes go in curly braces at the end of the item's first line, separated by 
 | `size=` | `size=200x80` | Width × height. Leave it out and the shape widens to fit its text, as it does while you type. |
 | `fixed` | `fixed` | The size was set by hand: when the text changes, the shape keeps its width and only grows taller. Exports add it to shapes you resized. |
 | `src=` | `src=https://…/logo.png` | Picture for an image (or write `![](url)` as its text). |
+| `on=` | `on=shot@70%,66%,20%,17%` | Pin the shape onto image `shot`: left, top, width and height as percentages of the image. It moves and resizes with the image, and `at=`/`size=` are not needed. Handy for a box around a button in a screenshot. |
 
 Images: `- [image] ![](https://example.com/diagram.png) {size=320x200}`. Exports embed the picture itself as a `data:` URL, so the file is self-contained.
 
@@ -156,7 +157,7 @@ Under a `## Connections` heading, one list item per connector:
 
 Write a label after ` : `. Use `<br>` for a line break inside it.
 
-### Attaching to a side or to highlighted words
+### Attaching to a side, to highlighted words, or to a spot in an image
 
 | Write | Meaning |
 |---|---|
@@ -165,6 +166,8 @@ Write a label after ` : `. Use `<br>` for a line break inside it.
 | `tip[one hour]` | Attach to the link point `==one hour==` inside `tip`. |
 | `tip[one hour]:left` | Link point, leaving from its left end. |
 | `tip[one hour #2]` | The second place `==one hour==` is highlighted in `tip`. |
+| `shot@40%,25%` | Pin to a spot inside an image: 40% across and 25% down. The end stays on that spot when the image moves or resizes. |
+| `shot@40%,25%:left` | The same, leaving the image through its left side. |
 | `(300, 120)` | A loose end at a point on the board. |
 
 ### Link points step by step

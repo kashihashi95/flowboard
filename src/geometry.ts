@@ -224,33 +224,62 @@ function textAnchor(n: NodeEl, rects: LinkRect[], side: Side | undefined, toward
   return { p: { x: outlineX(n, gy, s), y: gy }, d: DIR[s], lead: [tip] }
 }
 
+/** A pinned spot inside a shape, in board coordinates. */
+export const spotPoint = (n: Rect, spot: Pt): Pt => ({ x: n.x + spot.x * n.w, y: n.y + spot.y * n.h })
+
+/** Where a connector pinned to a spot inside a shape leaves it: straight out
+ *  of the side facing the other end (or the pinned side), then in to the spot. */
+function spotAnchor(n: NodeEl, spot: Pt, side: Side | undefined, toward: Pt, straight: boolean): { p: Pt; d: Pt; lead: Pt[] } {
+  const q = spotPoint(n, spot)
+  const s = side ?? autoSide({ ...n, x: q.x - n.w / 2, y: q.y - n.h / 2 }, toward)
+  // A straight connector runs right from the spot, without a bend at the edge.
+  if (straight) return { p: q, d: DIR[s], lead: [] }
+  const p = s === 'top' ? { x: q.x, y: n.y } : s === 'bottom' ? { x: q.x, y: n.y + n.h } : s === 'left' ? { x: n.x, y: q.y } : { x: n.x + n.w, y: q.y }
+  return { p, d: DIR[s], lead: [q] }
+}
+
 export function resolveEnds(e: EdgeEl, nodes: Map<string, NodeEl>): Endpoints {
   const A = e.from.nodeId ? nodes.get(e.from.nodeId) : undefined
   const B = e.to.nodeId ? nodes.get(e.to.nodeId) : undefined
   const ra = A && e.from.textId ? linkRectOf(A, e.from.textId) : []
   const rb = B && e.to.textId ? linkRectOf(B, e.to.textId) : []
-  const ca = ra.length ? center(unionRects(ra)!) : A ? center(A) : { x: e.from.x, y: e.from.y }
-  const cb = rb.length ? center(unionRects(rb)!) : B ? center(B) : { x: e.to.x, y: e.to.y }
+  const sa = A && !ra.length ? e.from.spot : undefined
+  const sb = B && !rb.length ? e.to.spot : undefined
+  const ca = ra.length ? center(unionRects(ra)!) : sa ? spotPoint(A!, sa) : A ? center(A) : { x: e.from.x, y: e.from.y }
+  const cb = rb.length ? center(unionRects(rb)!) : sb ? spotPoint(B!, sb) : B ? center(B) : { x: e.to.x, y: e.to.y }
   let p1 = ca, p2 = cb
   let d1: Pt | null = null, d2: Pt | null = null
   let lead1: Pt[] | undefined, lead2: Pt[] | undefined
-  if (ra.length) {
-    const t = textAnchor(A!, ra, e.from.side, cb)
+  // Spot ends first: the other end then aims at where the line leaves the image, not deep inside it.
+  const spotA = sa && spotAnchor(A!, sa, e.from.side, cb, e.route === 'straight')
+  const spotB = sb && spotAnchor(B!, sb, e.to.side, ca, e.route === 'straight')
+  const aimA = spotA ? spotA.p : ca
+  const aimB = spotB ? spotB.p : cb
+  if (spotA) {
+    p1 = spotA.p
+    d1 = spotA.d
+    if (spotA.lead.length) lead1 = spotA.lead
+  } else if (ra.length) {
+    const t = textAnchor(A!, ra, e.from.side, aimB)
     p1 = t.p
     d1 = t.d
     lead1 = t.lead
   } else if (A) {
-    const s = e.from.side ?? autoSide(A, cb)
+    const s = e.from.side ?? autoSide(A, aimB)
     p1 = anchor(A, s, e.from.side ? e.from.at : undefined)
     d1 = DIR[s]
   }
-  if (rb.length) {
-    const t = textAnchor(B!, rb, e.to.side, ca)
+  if (spotB) {
+    p2 = spotB.p
+    d2 = spotB.d
+    if (spotB.lead.length) lead2 = [...spotB.lead].reverse()
+  } else if (rb.length) {
+    const t = textAnchor(B!, rb, e.to.side, aimA)
     p2 = t.p
     d2 = t.d
     lead2 = t.lead && [...t.lead].reverse()
   } else if (B) {
-    const s = e.to.side ?? autoSide(B, ca)
+    const s = e.to.side ?? autoSide(B, aimA)
     p2 = anchor(B, s, e.to.side ? e.to.at : undefined)
     d2 = DIR[s]
   }

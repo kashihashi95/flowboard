@@ -65,6 +65,14 @@ export interface NodeEl extends Rect {
   fixedSize?: boolean
   /** Image data (a data: URL) for image nodes. */
   src?: string
+  /** Pinned onto an image (a box over a button in a screenshot): where it sits,
+   *  as 0–1 fractions of that image, so it moves and resizes with it. */
+  on?: ImagePin
+}
+
+export interface ImagePin extends Rect {
+  /** The image's id. */
+  id: string
 }
 
 /** One end of a connector. When attached, `nodeId` is set and `side` pins the
@@ -77,6 +85,9 @@ export interface EdgeEnd {
   textId?: string
   /** With a pinned side: where along it, 0–1 from its top / left end (undefined = the middle). */
   at?: number
+  /** Pinned to a spot inside the shape (an image): 0–1 across its width and down
+   *  its height, so the end stays on that spot when the shape moves or resizes. */
+  spot?: Pt
   x: number
   y: number
 }

@@ -39,6 +39,7 @@ import {
   sectionTitleRect,
   SECTION_TITLE_SIZE,
   SIDES,
+  spotPoint,
   unionRects,
   type LinkRect,
 } from './geometry'
@@ -93,13 +94,15 @@ import './App.css'
 
 type Tool = 'select' | 'hand' | 'connector' | ShapeKind
 
-/** Where a dragged connector end would attach: a shape side, or a link point inside it. */
+/** Where a dragged connector end would attach: a shape side, a link point inside it, or a spot inside an image. */
 interface DropTarget {
   nodeId: string
   side?: Side
   /** Where along the side, 0–1, when not at its middle. */
   at?: number
   textId?: string
+  /** A spot inside an image, 0–1 across and down. */
+  spot?: Pt
 }
 
 interface Guide {
@@ -681,11 +684,17 @@ export default function App() {
     const textId = linkAt(n, p, 8 / viewRef.current.zoom)
     if (textId) return { nodeId: n.id, textId }
     // The four middle anchors pull hardest; elsewhere on the outline the end
-    // stays where it's dropped; deeper inside, the best side is picked.
+    // stays where it's dropped; deeper inside, an image pins the spot and other
+    // shapes pick the best side.
     const side = snapSide(n, p)
     if (side) return { nodeId: n.id, side }
     const near = nearestOnOutline(n, p)
     if (near.d < 14 / viewRef.current.zoom) return { nodeId: n.id, side: near.side, at: Math.round(near.at * 1000) / 1000 }
+    // Inside an image: pin to that spot, so the end stays on it when the image moves or resizes.
+    if (n.kind === 'image' && contains(n, p) && n.w > 0 && n.h > 0) {
+      const f = (v: number) => Math.round(Math.min(Math.max(v, 0), 1) * 1000) / 1000
+      return { nodeId: n.id, spot: { x: f((p.x - n.x) / n.w), y: f((p.y - n.y) / n.h) } }
+    }
     return { nodeId: n.id }
   }
 
@@ -2483,6 +2492,16 @@ export default function App() {
                 {dropTarget?.side && dropTarget.at !== undefined && (() => {
                   const a = anchor(dropNode, dropTarget.side, dropTarget.at)
                   return <circle cx={a.x} cy={a.y} r={px(5)} className="anchor on" strokeWidth={px(1.5)} />
+                })()}
+                {dropTarget?.spot && (() => {
+                  const q = spotPoint(dropNode, dropTarget.spot)
+                  return (
+                    <g>
+                      <line x1={q.x - px(9)} x2={q.x + px(9)} y1={q.y} y2={q.y} className="spot-cross" strokeWidth={px(1.5)} />
+                      <line x1={q.x} x2={q.x} y1={q.y - px(9)} y2={q.y + px(9)} className="spot-cross" strokeWidth={px(1.5)} />
+                      <circle cx={q.x} cy={q.y} r={px(5)} className="anchor on" strokeWidth={px(1.5)} />
+                    </g>
+                  )
                 })()}
                 {!dropTarget?.textId && SIDES.map((s) => {
                   const a = anchor(dropNode, s)

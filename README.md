@@ -69,6 +69,8 @@ I built Flowboard with Claude Code, directing the agent feature by feature and r
 - Eight arrowhead styles for either end of a connector.
 - Connector segments: select an elbow connector and drag the handle on any straight piece to slide it, like FigJam; clicking the Elbow style again resets the route.
 - Attaching anywhere: drop a connector end on a shape's outline and it stays where you dropped it; near the middle of a side it snaps firmly to that side's anchor; dropped deeper inside, it picks the best side.
+- Pinning to a spot in an image: drop a connector end anywhere inside an image (away from its edge), such as on a button in a screenshot, and it stays pinned to that spot when the image is moved or resized. A dot marks the spot when that end has no arrowhead. In Markdown: `shot@40%,25%`.
+- Boxes on images: draw or drop a shape wholly inside an image and it is pinned there: it moves and resizes with the image, is see-through so the picture shows, and keeps its size when you type in it. Drag it off the image to unpin it. In Markdown: `on=shot@70%,66%,20%,17%`.
 - Shared trunks: connectors leaving the same point (or arriving at one) bend at the same place, so their shared stretch is one overlapping line.
 - Loose ends: select a connector whose end isn't attached and pick a shape from its toolbar to add that shape there, already connected.
 - Crossing connectors: when a connector crosses another of the same color, it is shown in a hue of its own (connectors that share a shape are left alone). Turn it off in the menu: Color crossing connectors.
