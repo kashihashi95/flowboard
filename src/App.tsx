@@ -15,6 +15,9 @@ import { buildIndex, groupHits, hitFocus, hitRects, search, snippet, uniteRects,
 import { crossingColors } from './crossing'
 import { canWrite, exists, fileIn, forgetRecent, hasAccess, isLocalPage, listBoards, pickOpenFile, pickSaveFile, pickWorkspace, recentWorkspaces, requestAccess, savedWorkspace, useWorkspace as makeCurrentWorkspace, workspaceSupported, writeFile, type WorkspaceFile } from './workspace'
 import { WorkspacePanel } from './WorkspacePanel'
+import { useCloud, type Cloud } from './cloud/useCloud'
+import { signInPossible } from './cloud/oauth'
+import { SyncChip } from './cloud/SyncChip'
 import { isImageFile, loadImage } from './images'
 import {
   anchor,
@@ -894,6 +897,8 @@ export default function App() {
   const [wsFiles, setWsFiles] = useState<WorkspaceFile[] | null>(null)
   /** The workspace file the board was opened from or last saved to. */
   const [currentFile, setCurrentFile] = useState<{ handle: FileSystemFileHandle; path: string; picked?: boolean } | null>(null)
+  /** Cloud storage (set up below, once the board can be written as text). */
+  const cloudRef = useRef<Cloud | null>(null)
 
   // Track points: snapshots of the board the user marks with "Start track".
   // The latest one is the ghost copy that Diff compares against.
@@ -989,6 +994,7 @@ export default function App() {
     commit(() => ({ nodes: [], edges: [] }))
     switchTrack(`new-${Date.now()}`, 'Created')
     setCurrentFile(null)
+    cloudRef.current?.forgetCurrent()
     setSelection([])
     setTitle('Untitled flowchart')
     setPopover(null)
@@ -1006,7 +1012,7 @@ export default function App() {
   )
 
   const openFile = useCallback(
-    async (file: File, source?: { handle: FileSystemFileHandle; path: string; picked?: boolean }) => {
+    async (file: File, source?: { handle: FileSystemFileHandle; path: string; picked?: boolean }, fromCloud = false): Promise<boolean> => {
       try {
         const text = await file.text()
         let d: Doc
@@ -1054,12 +1060,15 @@ export default function App() {
         setSelection([])
         setTitle(fileTitle ?? file.name.replace(/\.(json|md|markdown|html?)$/i, ''))
         setCurrentFile(source ?? null)
+        if (!fromCloud) cloudRef.current?.forgetCurrent()
         const v = extra.view
         if (v && [v.x, v.y, v.zoom].every((n) => typeof n === 'number' && Number.isFinite(n)) && v.zoom > 0) setView(v)
         else requestAnimationFrame(() => fitView(d))
         flash(`Opened ${source?.path ?? file.name}${warning}`)
+        return true
       } catch {
         flash(`${file.name} isn't a Flowboard file. Choose a .md or .html file saved from Flowboard (the Flowboard app itself has no board in it).`)
+        return false
       }
     },
     [fitView, flash, reset, setSelection, switchTrack, trackKey, showFlow, toggleFlow, crossColors, toggleCrossColors],
@@ -1149,6 +1158,7 @@ export default function App() {
       const ok = await requestAccess(dir).catch(() => false)
       if (!ok) return flash(`Flowboard wasn't allowed to use ${dir.name}.`)
       await makeCurrentWorkspace(dir)
+      cloudRef.current?.setActive(false)
       setWsDir(dir)
       setWsAccess(true)
       setCurrentFile(null)
@@ -1189,6 +1199,7 @@ export default function App() {
       return flash('This page isn’t allowed to use folders. Open flowboard.html from your computer in Chrome or Edge.')
     }
     if (!dir) return
+    cloudRef.current?.setActive(false)
     setWsDir(dir)
     setWsAccess(true)
     setCurrentFile(null)
@@ -1273,6 +1284,13 @@ export default function App() {
   )
 
   const saveAs = useCallback(async () => {
+    const cloud = cloudRef.current
+    if (cloud?.active) {
+      const typed = window.prompt(`Save as (in ${cloud.provider?.folder}):`, cloud.current?.name ?? `${safeName(title)}.md`)
+      if (!typed?.trim()) return
+      if (/[\\/]/.test(typed)) return flash('Use a plain file name; it is saved in the Flowboard folder.')
+      return void cloud.saveAs(typed.trim())
+    }
     if (!wsDir) return setPopover('workspace')
     if (!wsAccess && isLocalPage()) return saveLocal(true)
     if (!wsAccess && !(await allowWorkspace())) return
@@ -1287,6 +1305,10 @@ export default function App() {
 
   /** Ctrl+S with a workspace: back to the open file, or a new one named after the board. */
   const saveWorkspace = useCallback(async () => {
+    if (cloudRef.current?.active) {
+      await cloudRef.current.save()
+      return true
+    }
     if (!wsDir) return false
     if (!wsAccess && isLocalPage()) {
       await saveLocal(false)
@@ -1322,6 +1344,17 @@ export default function App() {
     },
     [allowWorkspace, flash, refreshFiles, wsAccess, wsDir],
   )
+
+  const cloud = useCloud({
+    flash,
+    boardText,
+    openText: (text, name) => openFile(new File([text], name, { type: 'text/markdown' }), undefined, true),
+    docRef,
+    doc,
+    title,
+    safeName,
+  })
+  cloudRef.current = cloud
 
   const openFromWorkspace = useCallback(
     async (f: WorkspaceFile) => {
@@ -1544,7 +1577,7 @@ export default function App() {
       } else if (k === 's') {
         e.preventDefault()
         if (e.shiftKey) return void saveAs()
-        if (wsDir) return void saveWorkspace()
+        if (wsDir || cloudRef.current?.active) return void saveWorkspace()
         save({ doc: docRef.current, view: viewRef.current, title })
         flash('Saved in this browser. Set a workspace folder (Menu → Workspace) to save files there.')
       }
@@ -2988,7 +3021,7 @@ export default function App() {
               <button role="menuitem" onClick={() => setPopover('workspace')}>
                 Workspace… <kbd>{MOD}+S</kbd>
               </button>
-              {wsDir && (
+              {(wsDir || cloud.active) && (
                 <button role="menuitem" onClick={() => { setPopover(null); void saveWorkspace() }}>
                   Save to workspace
                 </button>
@@ -3026,12 +3059,20 @@ export default function App() {
         </div>
         <span className="brand">Flowboard</span>
         <span className="slash">/</span>
-        {currentFile && (
+        {currentFile && !cloud.current && (
           <span className="filepath" title={currentFile.picked ? `Saved as ${currentFile.path}` : `Saved in ${wsDir?.name ?? 'workspace'}/${currentFile.path}`}>
             {currentFile.path}
           </span>
         )}
+        {cloud.current && cloud.provider && (
+          <span className="filepath" title={`Saved in ${cloud.provider.folder} › ${cloud.current.name}`}>
+            {cloud.current.name}
+          </span>
+        )}
         <input id="board-title" className="title" value={title} aria-label="Board name" onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+        {cloud.active && cloud.current && cloud.sync && cloud.provider && (
+          <SyncChip state={cloud.sync} short={cloud.provider.short} name={cloud.current.name} onClick={() => void cloud.resolve()} />
+        )}
         <input
           ref={imageInputRef}
           id="upload-image"
@@ -3358,6 +3399,24 @@ export default function App() {
           recent={wsRecent.map((r) => ({ name: r.dir.name, current: r.current }))}
           onSwitch={(i) => void switchWorkspace(wsRecent[i].dir)}
           onForget={(i) => void forgetRecent(wsRecent[i].dir).then(() => refreshRecent(wsDir))}
+          cloud={{
+            possible: signInPossible(),
+            providers: cloud.providers.map((p) => ({ id: p.id, name: p.name, ready: !!p.clientId })),
+            connected: cloud.session && cloud.provider ? { id: cloud.provider.id, name: cloud.provider.name, folder: cloud.provider.folder, account: cloud.session.account ?? '' } : null,
+            active: cloud.active,
+            files: cloud.files,
+            current: cloud.current?.name ?? null,
+            connecting: cloud.connecting,
+            onConnect: (id) => void cloud.connect(id),
+            onCancelConnect: cloud.cancelConnect,
+            onDisconnect: cloud.disconnect,
+            onUse: () => cloud.setActive(true),
+            onOpen: (f) => {
+              setPopover(null)
+              void cloud.open(f)
+            },
+            onRefresh: () => void cloud.refresh(),
+          }}
         />
       )}
       {exportScope && (

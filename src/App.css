@@ -1695,3 +1695,175 @@ button.track-dot:hover {
   color: var(--accent);
   font-weight: 600;
 }
+
+/* Cloud storage in the Workspace panel */
+.primary.wide {
+  width: 100%;
+}
+.ws-fine {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ws-or {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ws-or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.cloudbtn {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 10px;
+  margin-top: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.cloudbtn:hover:not(:disabled) {
+  background: var(--panel-2);
+}
+.cloudbtn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.cloudbtn small {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.cloudbtn.waiting span:not(.cloud-mark) {
+  flex: 1;
+  color: var(--muted);
+}
+.cloud-mark {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: -4px;
+}
+.cloud-gdrive {
+  background: #1e8e3e;
+}
+.cloud-onedrive {
+  background: #0f6cbd;
+}
+.cloud-dropbox {
+  background: #0061fe;
+}
+.ws-account {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 4px 4px 4px 10px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  font-size: 13px;
+}
+.ws-account span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ws-account .textbtn {
+  height: 26px;
+}
+
+/* Cloud save status beside the board name */
+.sync-chip {
+  order: 11;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  margin-left: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sync-chip.ok {
+  color: #1f8a4c;
+}
+.sync-chip.warn {
+  color: #b26a00;
+}
+.sync-chip svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sync-chip .spin {
+  transform-origin: 12px 12px;
+  animation: sync-spin 1s linear infinite;
+}
+@keyframes sync-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sync-chip .spin {
+    animation: none;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .sync-chip.ok {
+    color: #5fd08e;
+  }
+  :root:not([data-theme='light']) .sync-chip.warn {
+    color: #f0b450;
+  }
+}
+:root[data-theme='dark'] .sync-chip.ok {
+  color: #5fd08e;
+}
+:root[data-theme='dark'] .sync-chip.warn {
+  color: #f0b450;
+}
+.ws-folder .cloud-mark,
+.ws-name .cloud-mark {
+  flex: none;
+  margin-right: 4px;
+}
+@media (max-width: 640px) {
+  .sync-chip .sync-label {
+    display: none;
+  }
+  .sync-chip {
+    padding: 0 7px;
+  }
+}
