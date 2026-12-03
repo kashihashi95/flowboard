@@ -101,7 +101,7 @@ import {
   type View,
 } from './types'
 import { snapGaps, type GapMark } from './gapsnap'
-import { CtrlMenu, useCtrlHoldMenu, type CtrlChoice } from './ctrlmenu'
+import { CtrlMenu, useCtrlHoldMenu } from './ctrlmenu'
 import MARKDOWN_GUIDE from '../FLOWBOARD-MARKDOWN.md?raw'
 import './App.css'
 
@@ -111,6 +111,8 @@ type Tool = 'select' | 'hand' | 'connector' | ShapeKind
 /** Connectors pulled out of several shapes at once, waiting for a click on a target. */
 interface Pull {
   ids: string[]
+  /** The side every connector leaves its shape from. */
+  side: Side
   cur: Pt
   target?: DropTarget
 }
@@ -923,17 +925,32 @@ export default function App() {
     return docRef.current.nodes.filter((n) => ids.has(n.id))
   }
 
-  /** Hold-Ctrl → up: a new shape at the pointer, connected from every selected shape. */
-  const connectToNewShape = (p: Pt) => {
+  /** Hold-Ctrl → a side → New shape: a new shape on that side of the selection,
+   *  connected from that side of every selected shape. */
+  const connectToNewShape = (side: Side) => {
     const srcs = pullSources()
-    if (!srcs.length) return
+    const box = unionRects(srcs)
+    if (!srcs.length || !box) return
     // Same look as dragging a connector out into empty space: copy the first real shape.
     const model = srcs.find((n) => n.kind !== 'text' && n.kind !== 'image' && n.kind !== 'section')
     const kind: ShapeKind = model ? (model.kind as ShapeKind) : 'rect'
     const w = model ? model.w : DEFAULT_SIZE.rect.w
     const h = model ? model.h : DEFAULT_SIZE.rect.h
-    const node = makeNode(kind, p.x - w / 2, p.y - h / 2, w, h, model ? { color: model.color, fontSize: model.fontSize } : {})
-    const edges = srcs.map((n) => makeEdge({ nodeId: n.id, x: 0, y: 0 }, { nodeId: node.id, x: 0, y: 0 }))
+    // Beyond that edge of the selection, centred on it; step aside past anything in the way.
+    const gap = 80
+    const cx = box.x + box.w / 2
+    const cy = box.y + box.h / 2
+    let x = side === 'right' ? box.x + box.w + gap : side === 'left' ? box.x - gap - w : cx - w / 2
+    let y = side === 'bottom' ? box.y + box.h + gap : side === 'top' ? box.y - gap - h : cy - h / 2
+    const others = docRef.current.nodes.filter((n) => n.kind !== 'section')
+    for (let i = 0; i < 8; i++) {
+      const r = { x: x - 10, y: y - 10, w: w + 20, h: h + 20 }
+      if (!others.some((o) => intersects(r, o))) break
+      if (side === 'left' || side === 'right') x += (side === 'right' ? 1 : -1) * (w + 40)
+      else y += (side === 'bottom' ? 1 : -1) * (h + 40)
+    }
+    const node = makeNode(kind, x, y, w, h, model ? { color: model.color, fontSize: model.fontSize } : {})
+    const edges = srcs.map((n) => makeEdge({ nodeId: n.id, side, x: 0, y: 0 }, { nodeId: node.id, side: OPPOSITE[side], x: 0, y: 0 }))
     commit((doc) => ({ nodes: [...doc.nodes, node], edges: [...doc.edges, ...edges] }))
     setTool('select')
     setSelection([node.id])
@@ -941,10 +958,10 @@ export default function App() {
   }
 
   /** Hold-Ctrl → down: connectors follow the pointer until a click on a shape. */
-  const startPull = (p: Pt) => {
+  const startPull = (side: Side, p: Pt) => {
     const ids = pullSources().map((n) => n.id)
     if (!ids.length) return
-    setPull({ ids, cur: p, target: pullTarget(p) })
+    setPull({ ids, side, cur: p, target: pullTarget(p) })
   }
 
   const pullTarget = (p: Pt): DropTarget | undefined => {
@@ -965,7 +982,7 @@ export default function App() {
     const already = new Set(d.edges.map((x) => `${x.from.nodeId}>${x.to.nodeId}`))
     const ids = pl.ids.filter((id) => present.has(id) && id !== target.nodeId && !already.has(`${id}>${target.nodeId}`))
     if (!ids.length) return flash('Those shapes are already connected to it.')
-    const edges = ids.map((id) => makeEdge({ nodeId: id, x: 0, y: 0 }, { ...target, x: p.x, y: p.y }))
+    const edges = ids.map((id) => makeEdge({ nodeId: id, side: pl.side, x: 0, y: 0 }, { ...target, x: p.x, y: p.y }))
     commit((doc) => ({ ...doc, edges: [...doc.edges, ...edges] }))
     setSelection(edges.map((x) => x.id))
   }
@@ -979,10 +996,10 @@ export default function App() {
       const el = document.elementFromPoint(at.x, at.y)
       return !!el && !!svgRef.current?.contains(el)
     },
-    onPick: (choice: CtrlChoice, at) => {
-      const p = toWorld(at.x, at.y)
-      if (choice === 'up') connectToNewShape(p)
-      else startPull(p)
+    onPick: (side, choice) => {
+      if (choice === 'up') return connectToNewShape(side)
+      const at = lastPointerClient.current
+      startPull(side, at ? toWorld(at.x, at.y) : lastPointer.current ?? { x: 0, y: 0 })
     },
   })
 
@@ -1510,6 +1527,7 @@ export default function App() {
   // ---------- images and the system clipboard ----------
 
   const lastPointer = useRef<Pt | null>(null)
+  const lastPointerClient = useRef<{ x: number; y: number } | null>(null)
 
   /** Where pasted things go: under the pointer if it's on screen, else the middle of the view. */
   const dropPoint = useCallback((): Pt => {
@@ -2178,6 +2196,7 @@ export default function App() {
     const d = dragRef.current
     const p = toWorld(e.clientX, e.clientY)
     lastPointer.current = p
+    lastPointerClient.current = { x: e.clientX, y: e.clientY }
     const zoom = viewRef.current.zoom
     if (pullRef.current && !d) {
       setPull({ ...pullRef.current, cur: p, target: pullTarget(p) })
@@ -2683,7 +2702,7 @@ export default function App() {
   const pullEdges: EdgeEl[] = pull
     ? pull.ids
         .filter((id) => id !== pull.target?.nodeId && nodeMap.has(id))
-        .map((id) => makeEdge({ nodeId: id, x: 0, y: 0 }, pull.target ? { ...pull.target, x: pull.cur.x, y: pull.cur.y } : { x: pull.cur.x, y: pull.cur.y }))
+        .map((id) => makeEdge({ nodeId: id, side: pull.side, x: 0, y: 0 }, pull.target ? { ...pull.target, x: pull.cur.x, y: pull.cur.y } : { x: pull.cur.x, y: pull.cur.y }))
     : []
   const dropTarget = drag?.kind === 'connect' || drag?.kind === 'edgeEnd' ? drag.target : pull?.target
   const dropNode = dropTarget ? nodeMap.get(dropTarget.nodeId) : undefined
@@ -3873,7 +3892,7 @@ export default function App() {
         </svg>
       )}
       {toast && <div className="chrome toast" role="status">{toast}</div>}
-      {ctrlMenu.menu && <CtrlMenu menu={ctrlMenu.menu} count={selNodes.length} onPick={ctrlMenu.pick} />}
+      {ctrlMenu.menu && <CtrlMenu menu={ctrlMenu.menu} count={selNodes.length} onSide={ctrlMenu.pickSide} onPick={ctrlMenu.pick} />}
       {pull && (
         <div className="chrome toast pull-hint" role="status">
           Click a shape to connect {pull.ids.length > 1 ? `all ${pull.ids.length}` : 'it'} · Esc cancels
@@ -3983,7 +4002,7 @@ const SHORTCUTS: [string, string][] = [
   [`${MOD} + click`, 'Add to or remove from the selection'],
   [
     'Hold Ctrl',
-    'With shapes selected: a menu at the pointer. Move up and let go for a new connected shape; down to pull connectors, then click a shape to connect them all',
+    'With shapes selected: arrows at the pointer. Move onto one to pick the side the connectors leave from, then up and let go for a new connected shape on that side, or down to pull connectors and click a shape to connect them all',
   ],
   ['Shift + drag', 'Lock axis, or keep proportions when resizing'],
   [`${MOD} + Z / ${MOD} + Shift + Z`, 'Undo / redo'],
