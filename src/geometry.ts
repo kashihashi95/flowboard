@@ -468,10 +468,37 @@ function manualPoints({ p1, d1, p2, d2 }: Endpoints, corners: Pt[]): Pt[] {
 }
 
 /** The corner points a route passes through, ends included. */
-export function routePoints(e: EdgeEl, nodes: Map<string, NodeEl>): Pt[] {
+/** A connector's own route, before lanes beside it are packed together (see pack.ts). */
+export function baseRoutePoints(e: EdgeEl, nodes: Map<string, NodeEl>): Pt[] {
   const ends = resolveEnds(e, nodes)
   if (e.route === 'straight') return [ends.p1, ends.p2]
   return simplify(e.points?.length ? manualPoints(ends, e.points) : elbowPoints(ends, trunks.get(e.id)))
+}
+
+/** The route a connector is drawn along: its own, or packed against its neighbours. */
+export function routePoints(e: EdgeEl, nodes: Map<string, NodeEl>): Pt[] {
+  const r = baseRoutePoints(e, nodes)
+  return packedFor(e.id, r)?.pts ?? r
+}
+
+// Lines running side by side are drawn touching, with corners that bend
+// around each other (worked out for the whole board by packLanes in pack.ts).
+export interface Packed {
+  /** The route this was worked out from; used only while the connector still has it. */
+  from: Pt[]
+  pts: Pt[]
+  /** Corner radius by corner point (see cornerKey), for corners that bend around another line. */
+  radii: Map<string, number>
+}
+let packed = new Map<string, Packed>()
+export const setPacked = (m: Map<string, Packed>) => {
+  packed = m
+}
+export const cornerKey = (p: Pt) => `${Math.round(p.x * 2) / 2},${Math.round(p.y * 2) / 2}`
+const samePts = (a: Pt[], b: Pt[]) => a.length === b.length && a.every((p, i) => Math.abs(p.x - b[i].x) < 0.01 && Math.abs(p.y - b[i].y) < 0.01)
+function packedFor(id: string, route: Pt[]): Packed | undefined {
+  const p = packed.get(id)
+  return p && samePts(p.from, route) ? p : undefined
 }
 
 /** Slide segment `i` of an elbow route by `delta` (across its direction),
@@ -501,11 +528,14 @@ export function moveSegment(pts: Pt[], i: number, delta: Pt, d1: Pt, d2: Pt): Pt
   return p.slice(1, -1)
 }
 
-function roundedPath(pts: Pt[], r: number): string {
+/** Corner radius of elbow connectors. */
+export const CORNER = 10
+
+function roundedPath(pts: Pt[], r: number, radii?: Map<string, number>): string {
   let d = `M${pts[0].x},${pts[0].y}`
   for (let i = 1; i < pts.length - 1; i++) {
     const prev = pts[i - 1], cur = pts[i], next = pts[i + 1]
-    const rr = Math.min(r, dist(prev, cur) / 2, dist(cur, next) / 2)
+    const rr = Math.min(radii?.get(cornerKey(cur)) ?? r, dist(prev, cur) / 2, dist(cur, next) / 2)
     const a = sub(cur, mul(norm(sub(cur, prev)), rr))
     const b = add(cur, mul(norm(sub(next, cur)), rr))
     d += ` L${a.x},${a.y} Q${cur.x},${cur.y} ${b.x},${b.y}`
@@ -592,7 +622,9 @@ export function edgeGeometry(e: EdgeEl, nodes: Map<string, NodeEl>, trunk?: numb
       bounds: unionRects([a, b, p1, p2, c1, c2].map((p) => ({ ...p, w: 0, h: 0 })))!,
     }
   }
-  const route = e.route === 'straight' ? [p1, p2] : e.points?.length ? manualPoints(ends, e.points) : elbowPoints(ends, trunk === undefined ? trunks.get(e.id) : (trunk ?? undefined))
+  const own = e.route === 'straight' ? [p1, p2] : e.points?.length ? manualPoints(ends, e.points) : elbowPoints(ends, trunk === undefined ? trunks.get(e.id) : (trunk ?? undefined))
+  const pk = e.route === 'elbow' ? packedFor(e.id, simplify(own)) : undefined
+  const route = pk?.pts ?? own
   const pts = simplify([...lead1, ...route, ...lead2])
   if (pts.length < 2) pts.push({ ...pts[0] })
   const n = pts.length
@@ -602,7 +634,7 @@ export function edgeGeometry(e: EdgeEl, nodes: Map<string, NodeEl>, trunk?: numb
   if (Ls && dist(pts[0], pts[1]) > Ls) drawn[0] = sub(pts[0], mul(startDir, Ls))
   if (Le && dist(pts[n - 1], pts[n - 2]) > Le) drawn[n - 1] = sub(pts[n - 1], mul(endDir, Le))
   return {
-    d: e.route === 'straight' && n === 2 ? `M${drawn[0].x},${drawn[0].y} L${drawn[1].x},${drawn[1].y}` : roundedPath(drawn, e.route === 'straight' ? 0 : 10),
+    d: e.route === 'straight' && n === 2 ? `M${drawn[0].x},${drawn[0].y} L${drawn[1].x},${drawn[1].y}` : roundedPath(drawn, e.route === 'straight' ? 0 : CORNER, pk?.radii),
     mid: polylineAt(pts, e.labelAt),
     start: pts[0],
     startDir,

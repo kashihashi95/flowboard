@@ -5,8 +5,9 @@
 // text on connectors that run together from the same point are drawn once, as
 // a stack, on the stretch they share.
 
-import { dist, edgeGeometry, edgePolyline, laneKey, polylineAt } from './geometry'
-import type { EdgeEl, NodeEl, Pt } from './types'
+import { dist, edgeGeometry, edgePolyline, laneKey, lineHeight, measure, polylineAt } from './geometry'
+import { LABEL_FONT } from './render'
+import type { EdgeEl, NodeEl, Pt, Rect } from './types'
 
 /** A label as drawn: one connector's own, or a stack standing for several. */
 export interface LabelSpot {
@@ -139,7 +140,59 @@ export function layoutLabels(edges: EdgeEl[], nodes: Map<string, NodeEl>, skip: 
     const pts = lines.get(e.id)!
     out.push({ id: e.id, at: edgeGeometry(e, nodes).mid, members: [e.id], track: pts, lines: [{ id: e.id, total: lengthOf(pts), reversed: false }] })
   }
-  return out
+  return spreadOut(out, edges, nodes)
+}
+
+/** The box a label draws in (see EdgeLabel). */
+function labelBox(label: string, at: Pt): Rect {
+  const lines = label.split('\n')
+  const w = Math.max(...lines.map((l) => measure(l, LABEL_FONT)), 0) + 14
+  const h = lines.length * lineHeight(LABEL_FONT) + 6
+  return { x: at.x - w / 2, y: at.y - h / 2, w, h }
+}
+
+const overlaps = (a: Rect, b: Rect, pad = 2) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad
+
+/** Labels never draw on top of each other: one that would is slid along its
+ *  own line to the nearest free spot, keeping off shapes where it can. Only
+ *  where it's drawn changes, not the saved label-at. */
+function spreadOut(spots: LabelSpot[], edges: EdgeEl[], nodes: Map<string, NodeEl>): LabelSpot[] {
+  const byId = new Map(edges.map((e) => [e.id, e]))
+  const shapes = [...nodes.values()].filter((n) => n.kind !== 'section')
+  const placed: Rect[] = []
+  return spots.map((spot) => {
+    const label = byId.get(spot.id)?.label ?? ''
+    const len = lengthOf(spot.track)
+    const s0 = projectOnto(spot.track, spot.at)
+    const free = (r: Rect) => !placed.some((p) => overlaps(r, p))
+    const box0 = labelBox(label, spot.at)
+    if (free(box0) || len < 1) {
+      placed.push(box0)
+      return spot
+    }
+    const step = 6
+    const edge = Math.min(12, len / 4)
+    let best: { at: Pt; box: Rect } | undefined
+    for (let k = 1; k * step < len; k++) {
+      for (const s of [s0 + k * step, s0 - k * step]) {
+        if (s < edge || s > len - edge) continue
+        const at = pointAtLength(spot.track, s)
+        const box = labelBox(label, at)
+        if (!free(box)) continue
+        if (!shapes.some((n) => overlaps(box, n, 0))) {
+          placed.push(box)
+          return { ...spot, at }
+        }
+        best ??= { at, box }
+      }
+    }
+    if (best) {
+      placed.push(best.box)
+      return { ...spot, at: best.at }
+    }
+    placed.push(box0)
+    return spot
+  })
 }
 
 /** Each member's `labelAt` for a label slid to `s` along its track; undefined
