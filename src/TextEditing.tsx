@@ -104,12 +104,33 @@ export function FontSizeInput({ value, onChange, onDone }: { value: number; onCh
   )
 }
 
+/** A collapsed range at a screen point, if the browser can find one inside `el`. */
+function caretAt(el: HTMLElement, x: number, y: number): Range | null {
+  type CaretDoc = Document & {
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null
+    caretRangeFromPoint?: (x: number, y: number) => Range | null
+  }
+  const doc = document as CaretDoc
+  let r: Range | null = null
+  if (doc.caretPositionFromPoint) {
+    const pos = doc.caretPositionFromPoint(x, y)
+    if (pos) {
+      r = document.createRange()
+      r.setStart(pos.offsetNode, pos.offset)
+    }
+  } else if (doc.caretRangeFromPoint) r = doc.caretRangeFromPoint(x, y)
+  if (!r || !el.contains(r.startContainer)) return null
+  r.collapse(true)
+  return r
+}
+
 /** The text box shown while editing a shape's text. Its content is plain DOM
  *  managed by the browser's editing commands; it is read back on finish. */
 export function RichEditor({
   n,
   view,
   editorRef,
+  caret,
   onDone,
   onInput,
   links = [],
@@ -118,15 +139,18 @@ export function RichEditor({
   n: NodeEl
   view: View
   editorRef: RefObject<HTMLDivElement | null>
+  /** Screen point to put the caret at; without it all the text is selected. */
+  caret?: { x: number; y: number }
   onDone: () => void
   /** Called as the text changes, so the shape can resize to fit. */
   onInput?: () => void
-  /** Link phrases on the board, offered when "/" is typed. */
+  /** Link phrases on the board, offered when "{" is typed. */
   links?: string[]
   /** A suggested link was inserted as a new link point with this id. */
   onLinkPicked?: (id: string) => void
 }) {
-  // Typing "/" opens a list of the board's links, narrowed by what follows it.
+  // Typing "{" opens a list of the board's links, narrowed by what follows it;
+  // closing it with "}" turns the words in between into a link.
   const [slash, setSlash] = useState<{ node: Text; at: number; query: string; index: number; x: number; y: number } | null>(null)
   const matches = slash ? matchLinks(links, slash.query) : []
 
@@ -179,24 +203,31 @@ export function RichEditor({
     const off = caret.startOffset
     let at = slash && slash.node === node ? slash.at : -1
     if (at < 0) {
-      // Only a "/" just typed at the start of a word opens the list.
+      // Only a "{" just typed at the start of a word opens the list.
       const prev = node.data[off - 2]
-      if (node.data[off - 1] === '/' && (off === 1 || /[\s([{"']/.test(prev ?? ''))) at = off - 1
+      if (node.data[off - 1] === '{' && (off === 1 || /[\s(["']/.test(prev ?? ''))) at = off - 1
     }
-    if (at < 0 || off <= at || node.data[at] !== '/') return setSlash(null)
+    if (at < 0 || off <= at || node.data[at] !== '{') return setSlash(null)
     const query = node.data.slice(at + 1, off)
-    if (query.length > 60 || /^\s/.test(query) || query.includes('/')) return setSlash(null)
+    if (query.length > 61 || /^\s/.test(query) || query.includes('{')) return setSlash(null)
+    if (query.endsWith('}')) {
+      // "{words}" becomes a link, joined to the same words elsewhere on the board.
+      const phrase = query.slice(0, -1).trim()
+      if (!phrase || phrase.includes('}')) return setSlash(null)
+      return pickLink(links.find((l) => l.toLowerCase() === phrase.toLowerCase()) ?? phrase, { node, at })
+    }
     const r = caret.getBoundingClientRect()
     const box = r.height ? r : (node.parentElement ?? editorRef.current).getBoundingClientRect()
     setSlash({ node, at, query, index: query === slash?.query ? slash.index : 0, x: box.left, y: box.bottom })
   }
 
-  const pickLink = (phrase: string) => {
+  const spaceAfterLink = useRef(false)
+  const pickLink = (phrase: string, from: { node: Text; at: number } | null = slash) => {
     const sel = window.getSelection()
-    if (!slash || !sel?.rangeCount) return
+    if (!from || !sel?.rangeCount) return
     const caret = sel.getRangeAt(0)
     const range = document.createRange()
-    range.setStart(slash.node, slash.at)
+    range.setStart(from.node, from.at)
     range.setEnd(caret.endContainer, caret.endOffset)
     range.deleteContents()
     const id = Math.random().toString(36).slice(2, 8)
@@ -204,8 +235,10 @@ export function RichEditor({
     span.className = 'linkmark'
     span.dataset.link = id
     span.textContent = phrase
-    // A space outside the link, so typing on doesn't extend it.
+    // A space outside the link, so typing on doesn't extend it (a space typed
+    // straight after is absorbed into it).
     const after = document.createTextNode(' ')
+    spaceAfterLink.current = true
     range.insertNode(after)
     range.insertNode(span)
     const r = document.createRange()
@@ -217,12 +250,40 @@ export function RichEditor({
     onInput?.()
   }
 
+  // Each keystroke sends a soft glow through the shape, a new color each time.
+  const glow = useRef<{ hue: number; anim?: Animation }>({ hue: Math.random() * 360 })
+  const pulse = () => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    const shape = document.querySelector<SVGGElement>(`.canvas [data-node="${CSS.escape(n.id)}"]`)
+    if (!shape?.animate) return
+    const g = glow.current
+    // Golden-angle steps keep neighbouring keystrokes clearly different colors.
+    g.hue = (g.hue + 137.5) % 360
+    const c = (a: number) => `hsla(${g.hue.toFixed(0)}, 90%, 62%, ${a})`
+    const r = 10 / view.zoom
+    g.anim?.cancel()
+    g.anim = shape.animate(
+      [
+        { filter: `drop-shadow(0 0 ${r * 0.3}px ${c(0.4)}) drop-shadow(0 0 ${r * 0.8}px ${c(0.25)})` },
+        { filter: `drop-shadow(0 0 ${r * 0.4}px ${c(0.85)}) drop-shadow(0 0 ${r}px ${c(0.55)})`, offset: 0.2 },
+        { filter: `drop-shadow(0 0 ${r * 0.6}px ${c(0)}) drop-shadow(0 0 ${r * 1.6}px ${c(0)})` },
+      ],
+      { duration: 700, easing: 'ease-out' },
+    )
+  }
+  useEffect(() => () => glow.current.anim?.cancel(), [])
+
   useLayoutEffect(() => {
     const el = editorRef.current!
     el.innerHTML = paragraphsToHtml(paragraphsOf(n))
     el.focus()
-    const range = document.createRange()
-    range.selectNodeContents(el)
+    const range = (caret && caretAt(el, caret.x, caret.y)) || document.createRange()
+    if (!caret) range.selectNodeContents(el)
+    else if (range.startContainer === document || !el.contains(range.startContainer)) {
+      // Clicked off the text (empty part of the shape): caret at the end.
+      range.selectNodeContents(el)
+      range.collapse(false)
+    }
     const sel = window.getSelection()
     sel?.removeAllRanges()
     sel?.addRange(range)
@@ -272,6 +333,7 @@ export function RichEditor({
           onDone()
         }}
         onInput={() => {
+          pulse()
           trackSlash()
           onInput?.()
         }}
@@ -297,6 +359,10 @@ export function RichEditor({
         }}
         onKeyDown={(e) => {
           e.stopPropagation()
+          if (spaceAfterLink.current && !e.repeat) {
+            spaceAfterLink.current = false
+            if (e.key === ' ' && !e.ctrlKey && !e.metaKey) return e.preventDefault()
+          }
           if (suggest) setSuggest(null)
           const mod = e.metaKey || e.ctrlKey
           if (slash && e.key === 'Escape') {

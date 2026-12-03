@@ -81,7 +81,7 @@ I built Flowboard with Claude Code, directing the agent feature by feature and r
 
 - Rich text in shapes: bold, italic, underline, strikethrough, text color, alignment, bulleted and numbered lists.
 - Link points: while editing text, select words and press Ctrl/⌘+Shift+K (or the link button); drag the small dot after them to attach a connector to exactly that phrase, or drop a connector end onto it. Drag straight out of highlighted words to draw a connector from them (the filled dot beside the words works too).
-- Reuse a link: while editing text, type `/` to list the links already on the board; keep typing to narrow it, then pick one with Enter, Tab or a click. It is inserted as a link point and joined by a dashed connector to every other place that link appears.
+- Reuse a link: while editing text, type `{` to list the links already on the board; keep typing to narrow it, then pick one with Enter, Tab or a click, or close the brace (`{some words}`) to make those words a link. Press Esc after `{` to type a literal brace. It is inserted as a link point and joined by a dashed connector to every other place that link appears.
 - While editing, resting the pointer on words that are a link elsewhere on the board shows a small "Link" chip; click it to make them a link point joined to the other copies.
 
 ### Export & saving

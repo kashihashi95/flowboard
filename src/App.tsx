@@ -52,6 +52,7 @@ import {
 import { Icons, ShapeIcon } from './icons'
 import { EdgeView, GapMarker, HeadIcon, LABEL_FONT, ShapeView, strokeOf, SvgDefs } from './render'
 import { alignAll, allRuns, autoSize, listAll, fitToText, htmlToParagraphs, linkRects, paragraphsOf, styleAllRuns, withParagraphs } from './richtext'
+import { pinFor } from './pins'
 import { AlignIcon, FloatingBar, FontSizeInput, ListIcon, RichEditor, RichToolbar } from './TextEditing'
 import {
   cloneDoc,
@@ -133,6 +134,9 @@ interface Editing {
   kind: 'node' | 'edge'
   id: string
   text: string
+  /** Where a double-click opened the editor (screen point): the caret goes there
+   *  instead of selecting all the text. */
+  caret?: { x: number; y: number }
 }
 
 const MIN_ZOOM = 0.02
@@ -708,10 +712,10 @@ export default function App() {
   // ---------- editing ----------
 
   const startEditing = useCallback(
-    (id: string) => {
+    (id: string, caret?: { x: number; y: number }) => {
       const d = docRef.current
       const n = d.nodes.find((x) => x.id === id)
-      if (n) return n.kind === 'image' ? undefined : setEditing({ kind: 'node', id, text: n.text })
+      if (n) return n.kind === 'image' ? undefined : setEditing({ kind: 'node', id, text: n.text, caret })
       const e = d.edges.find((x) => x.id === id)
       if (e) setEditing({ kind: 'edge', id, text: e.label })
     },
@@ -748,7 +752,7 @@ export default function App() {
     }))
   }, [live, editingRef])
 
-  /** Links inserted from the "/" list during this edit; they get connected to their namesakes. */
+  /** Links inserted from the "{" list (or typed as {words}) during this edit; they get connected to their namesakes. */
   const pickedLinks = useRef(new Set<string>())
 
   const finishEditing = useCallback(() => {
@@ -1827,7 +1831,8 @@ export default function App() {
         return beginDrag({ kind: 'connect', from: { nodeId: id, textId: text, x: 0, y: 0 }, sourceId: id, cur: p, moved: false })
       }
       if (type === 'connect') {
-        return beginDrag({ kind: 'connect', from: { nodeId: id, x: 0, y: 0 }, sourceId: id, quickSide: side as Side, cur: p, moved: false })
+        // The line leaves from the side whose handle was grabbed, not whichever side faces the drop.
+        return beginDrag({ kind: 'connect', from: { nodeId: id, side: side as Side, x: 0, y: 0 }, sourceId: id, quickSide: side as Side, cur: p, moved: false })
       }
       if (type === 'segment') {
         const edge = d.edges.find((x) => x.id === id)!
@@ -2157,10 +2162,14 @@ export default function App() {
         const node = clicked
           ? makeNode(d.shape, d.start.x - size.w / 2, d.start.y - size.h / 2, undefined, undefined, extra)
           : makeNode(d.shape, r.x, r.y, Math.max(r.w, 20), d.shape === 'text' ? size.h : Math.max(r.h, 20), extra)
+        // A shape drawn onto an image (a box around part of a screenshot) is
+        // usually a target to point at: go straight to the connector tool and
+        // leave typing for a double-click.
+        const onImage = d.shape !== 'text' && !!pinFor([...docRef.current.nodes, node], node)
         commit((doc) => ({ ...doc, nodes: [...doc.nodes, node] }))
         setSelection([node.id])
-        setTool('select')
-        setEditing({ kind: 'node', id: node.id, text: node.text })
+        setTool(onImage ? 'connector' : 'select')
+        if (!onImage) setEditing({ kind: 'node', id: node.id, text: node.text })
         break
       }
       case 'connect': {
@@ -2210,7 +2219,13 @@ export default function App() {
 
   /** Double-click or double-tap: edit what's there, or add text on empty canvas. */
   const openAt = (target: Element, clientX: number, clientY: number) => {
-    if (tool !== 'select') return
+    if (tool !== 'select' && tool !== 'connector') return
+    if (tool === 'connector') {
+      // Double-clicking a shape with the connector tool edits its text.
+      const hit = hitNode(toWorld(clientX, clientY))
+      if (!hit || hit.kind === 'section' || hit.kind === 'image') return
+      setTool('select')
+    }
     const p = toWorld(clientX, clientY)
     const edgeId = target.closest<SVGElement>('[data-edge]')?.dataset.edge
     if (edgeId) {
@@ -2222,7 +2237,7 @@ export default function App() {
     // on its name tab it renames the section.
     if (n && (n.kind !== 'section' || contains(sectionTitleRect(n), p))) {
       setSelection([n.id])
-      return startEditing(n.id)
+      return startEditing(n.id, { x: clientX, y: clientY })
     }
     const node = makeNode('text', p.x - DEFAULT_SIZE.text.w / 2, p.y - DEFAULT_SIZE.text.h / 2)
     commit((doc) => ({ ...doc, nodes: [...doc.nodes, node] }))
@@ -2319,7 +2334,7 @@ export default function App() {
 
   const editingNode = editing?.kind === 'node' ? nodeMap.get(editing.id) : undefined
   const editingId = editingNode?.id
-  // The board's link phrases, for the "/" list (worked out once per edit).
+  // The board's link phrases, for the "{" list (worked out once per edit).
   const boardPhrases = useMemo(() => {
     if (!editingId) return []
     const seen = new Map<string, string>()
@@ -2679,6 +2694,7 @@ export default function App() {
               n={editingNode}
               view={view}
               editorRef={editorRef}
+              caret={editing?.caret}
               onDone={finishEditing}
               onInput={onEditInput}
               links={boardPhrases}

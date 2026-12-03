@@ -189,7 +189,7 @@ A link point is a connector that starts or ends at a few highlighted words insid
 
 The words in brackets are matched ignoring capitals and formatting, and `[==one hour==]` works too. If the words aren't highlighted in the shape but do appear in its text, Flowboard highlights them for you. If they don't appear at all, the connector attaches to the whole shape and Flowboard tells you which line it couldn't match. If the same words are highlighted more than once in one shape, add `#2`, `#3`… for the later ones. Exports always write link points this way, so they come back attached to the same words.
 
-The same link in several shapes is just the same highlighted words in each, joined by connectors. In the app, typing `/` while editing a shape lists the links already on the board; picking one adds it and a dashed connector to every other copy. To keep the board clean, these dashed link connectors (dashed, no arrowheads, same words at both ends) only show while one of their shapes is selected. In Markdown that is:
+The same link in several shapes is just the same highlighted words in each, joined by connectors. In the app, typing `{` while editing a shape lists the links already on the board; picking one, or typing `{words}`, adds it and a dashed connector to every other copy. To keep the board clean, these dashed link connectors (dashed, no arrowheads, same words at both ends) only show while one of their shapes is selected. In Markdown that is:
 
 ```
 - [sticky] Unlocks: ==Beast Taming== {#tree}
