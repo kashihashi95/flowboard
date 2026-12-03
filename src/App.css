@@ -1914,6 +1914,39 @@ button.cloudbtn:hover:not(:disabled) {
   pointer-events: auto;
   animation: ctrlmenu-in 120ms ease-out;
 }
+.ctrlmenu-hub.small {
+  width: 18px;
+  height: 18px;
+  line-height: 18px;
+  display: grid;
+  place-items: center;
+}
+.ctrlmenu-hub svg {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ctrlmenu-side {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.12));
+  border-radius: 50%;
+  background: var(--panel);
+  color: var(--fg);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  pointer-events: auto;
+  animation: ctrlmenu-in 120ms ease-out;
+}
+.ctrlmenu-side svg,
 .ctrlmenu-choice svg {
   fill: none;
   stroke: currentColor;
@@ -1922,7 +1955,9 @@ button.cloudbtn:hover:not(:disabled) {
   stroke-linejoin: round;
 }
 .ctrlmenu-choice.on,
-.ctrlmenu-choice:hover {
+.ctrlmenu-choice:hover,
+.ctrlmenu-side.on,
+.ctrlmenu-side:hover {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
