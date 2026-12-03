@@ -13,6 +13,7 @@ import { newSim, reheat, step as physicsStep } from './physics'
 import { tidyUp } from './layout'
 import { buildIndex, groupHits, hitFocus, hitRects, search, snippet, uniteRects, type Hit } from './search'
 import { crossingColors } from './crossing'
+import { isHiddenJoin } from './route'
 import { canWrite, exists, fileIn, forgetRecent, hasAccess, isLocalPage, listBoards, pickOpenFile, pickSaveFile, pickWorkspace, recentWorkspaces, requestAccess, savedWorkspace, useWorkspace as makeCurrentWorkspace, workspaceSupported, writeFile, type WorkspaceFile } from './workspace'
 import { WorkspacePanel } from './WorkspacePanel'
 import { useCloud, type Cloud } from './cloud/useCloud'
@@ -39,6 +40,8 @@ import {
   OPPOSITE,
   rectFromPoints,
   insideRect,
+  edgePolyline,
+  polylineHitsRect,
   sectionTitleRect,
   SECTION_TITLE_SIZE,
   SIDES,
@@ -2006,14 +2009,20 @@ export default function App() {
       case 'marquee': {
         const r = rectFromPoints(d.start, p)
         const cur = docRef.current
-        // A section is picked up only when the box covers all of it.
-        const hits = cur.nodes.filter((n) => (n.kind === 'section' ? insideRect(r, n) : intersects(r, n))).map((n) => n.id)
+        // Everything the box touches is picked up. A section counts only when the box
+        // crosses its outline or name tab, or covers it: a box drawn wholly inside a
+        // section picks what's in it, not the section too.
+        const hits = cur.nodes
+          .filter((n) =>
+            n.kind === 'section'
+              ? intersects(r, sectionTitleRect(n)) || (intersects(r, n) && !insideRect(n, r))
+              : intersects(r, n),
+          )
+          .map((n) => n.id)
         const nm = new Map(cur.nodes.map((n) => [n.id, n]))
+        // Connectors are tested along the line they draw, not their bounding box.
         const edgeHits = cur.edges
-          .filter((x) => {
-            const b = edgeGeometry(x, nm).bounds
-            return contains(r, { x: b.x, y: b.y }) && contains(r, { x: b.x + b.w, y: b.y + b.h })
-          })
+          .filter((x) => !isHiddenJoin(x, nm) && polylineHitsRect(edgePolyline(x, nm), r))
           .map((x) => x.id)
         setSelection([...new Set([...d.base, ...hits, ...edgeHits])])
         next = { ...d, cur: p }
