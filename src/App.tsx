@@ -122,7 +122,7 @@ interface Guide {
 
 type Drag =
   | { kind: 'pan'; sx: number; sy: number; view: View }
-  | { kind: 'move'; start: Pt; before: Doc; base: Doc; ids: Set<string>; moved: boolean; narrowTo?: string; editId?: string; guides: Guide[]; gaps?: GapMark[] }
+  | { kind: 'move'; start: Pt; before: Doc; base: Doc; ids: Set<string>; moved: boolean; narrowTo?: string; editId?: string; sectionBody?: string; guides: Guide[]; gaps?: GapMark[] }
   | { kind: 'resize'; id: string; dir: string; start: Pt; before: Doc; rect: Rect }
   | { kind: 'marquee'; start: Pt; cur: Pt; base: string[] }
   | { kind: 'create'; shape: ShapeKind; start: Pt; cur: Pt }
@@ -331,10 +331,31 @@ export default function App() {
   const selNodes = useMemo(() => doc.nodes.filter((n) => selSet.has(n.id)), [doc.nodes, selSet])
   const selEdges = useMemo(() => doc.edges.filter((e) => selSet.has(e.id)), [doc.edges, selSet])
 
-  const flash = useCallback((msg: string) => {
+  const flash = useCallback((msg: string, ms = 2600) => {
     setToast(msg)
-    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 2600)
+    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), ms)
   }, [])
+
+  // A section dragged by its body and dropped back in place, or moved and then
+  // undone, was probably meant as a selection box: say how, a few times at most,
+  // and never again once Shift-drag inside a section has been used.
+  const sectionMovedAt = useRef(0)
+  const sectionTip = useCallback((used = false) => {
+    try {
+      const n = Number(localStorage.getItem('flowboard.sectionTip') ?? 0)
+      if (used) return localStorage.setItem('flowboard.sectionTip', '99')
+      if (n >= 3) return
+      localStorage.setItem('flowboard.sectionTip', String(n + 1))
+    } catch {
+      if (used) return
+    }
+    flash('Tip: hold Shift and drag to select inside a section', 5000)
+  }, [flash])
+  const undoMove = useCallback(() => {
+    if (Date.now() - sectionMovedAt.current < 5000) sectionTip()
+    sectionMovedAt.current = 0
+    undo()
+  }, [undo, sectionTip])
 
   // ---------- viewport ----------
 
@@ -1559,7 +1580,7 @@ export default function App() {
       if (k === 'z') {
         e.preventDefault()
         if (e.shiftKey) redo()
-        else undo()
+        else undoMove()
       } else if (k === 'y') {
         e.preventDefault()
         redo()
@@ -1854,6 +1875,7 @@ export default function App() {
     // Shift-drag on a section's body draws a selection box inside it (the name tab still moves it).
     if (n?.kind === 'section' && e.shiftKey && !addSel && !contains(sectionTitleRect(n), p)) {
       setSelection([])
+      sectionTip(true)
       return beginDrag({ kind: 'marquee', start: p, cur: p, base: [] })
     }
     const hitId = edgeEl?.dataset.edge ?? n?.id
@@ -1880,7 +1902,8 @@ export default function App() {
         setSelection([...ids])
         live(() => base)
       }
-      return beginDrag({ kind: 'move', start: p, before, base, ids, moved: false, narrowTo, editId, guides: [] })
+      const sectionBody = n?.kind === 'section' && !shift && !contains(sectionTitleRect(n), p) ? n.id : undefined
+      return beginDrag({ kind: 'move', start: p, before, base, ids, moved: false, narrowTo, editId, sectionBody, guides: [] })
     }
     if (!shift) setSelection([])
     // A finger on empty canvas pans, unless "Select area" was picked from the long-press menu.
@@ -2142,6 +2165,13 @@ export default function App() {
         // With physics on, the layout is recorded once it settles instead.
         if (d.moved) {
           if (!physicsRef.current) record(d.before)
+          const was = d.sectionBody && d.before.nodes.find((x) => x.id === d.sectionBody)
+          const now = d.sectionBody && docRef.current.nodes.find((x) => x.id === d.sectionBody)
+          if (was && now) {
+            // Dropped back where it was (within a few screen pixels): tip now. Otherwise tip if it's undone soon.
+            if (Math.hypot(now.x - was.x, now.y - was.y) * viewRef.current.zoom < 6) sectionTip()
+            else sectionMovedAt.current = Date.now()
+          }
         }
         else {
           if (d.base !== d.before) live(() => d.before)
@@ -3132,7 +3162,7 @@ export default function App() {
 
       {/* Top right: history */}
       <div className="chrome topright">
-        <button className="iconbtn" title={`Undo (${MOD}+Z)`} aria-label="Undo" disabled={!canUndo} onClick={undo}>
+        <button className="iconbtn" title={`Undo (${MOD}+Z)`} aria-label="Undo" disabled={!canUndo} onClick={undoMove}>
           <Icons.undo />
         </button>
         <button className="iconbtn" title={`Redo (${MOD}+Shift+Z)`} aria-label="Redo" disabled={!canRedo} onClick={redo}>
