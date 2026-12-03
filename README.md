@@ -56,6 +56,7 @@ I built Flowboard with Claude Code, directing the agent feature by feature and r
 - Sections like FigJam: draw one (Shift+S) or wrap the selection in a new section (Ctrl/⌘+Alt+G); moving, copying or exporting a section brings its contents.
 - Images: paste from the clipboard, drag files onto the board, or upload; resize keeps proportions.
 - Snapping: while you drag a shape, it snaps into line with a connected shape so the connector runs straight (and a dragged connector segment snaps into line with the others).
+- Equal spacing: while you drag a shape, it snaps so its gap to the shape above, below or beside it matches a gap already on screen (or sits exactly halfway between two shapes), and pink markers show the matching gaps with their size, like FigJam. Hold Alt to drag without snapping.
 - Auto-size: shapes grow wider as you type (then wrap and grow taller) and shrink back when text is removed. Resize a shape by hand to fix its width; it then only grows taller.
 - Physics (the graph button): connected shapes pull together and others push apart, like Obsidian's graph view; drag shapes around while it runs. Click the button again to stop and put every shape back where it was (one undo step brings the physics layout back).
 - Tidy up (the button beside Physics) rearranges the board into a layered flowchart (sections kept together and in order) and routes every connector around shapes and words, in separate lanes, with ports spread along each side.
@@ -126,6 +127,7 @@ Press `?` in the app for the full shortcut list.
 | `src/route.ts` | Routes connectors around shapes and words, in separate lanes |
 | `src/physics.ts` | Physics: the force layout (connected shapes pull together, others push apart) |
 | `src/crossing.ts` | Gives crossing connectors of the same color a color of their own |
+| `src/gapsnap.ts` | Equal-spacing snap while dragging shapes (FigJam-style gap matching) |
 | `src/mdformat.ts` | Flowboard Markdown: reading and writing boards as text |
 | `src/markdown.ts` | The .md file: Mermaid preview for Obsidian plus the board in Flowboard Markdown |
 | `src/history.ts` | The hidden history block at the end of a .md (timeline, view, toggles) |

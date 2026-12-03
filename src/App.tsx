@@ -44,7 +44,7 @@ import {
   type LinkRect,
 } from './geometry'
 import { Icons, ShapeIcon } from './icons'
-import { EdgeView, HeadIcon, LABEL_FONT, ShapeView, strokeOf, SvgDefs } from './render'
+import { EdgeView, GapMarker, HeadIcon, LABEL_FONT, ShapeView, strokeOf, SvgDefs } from './render'
 import { alignAll, allRuns, autoSize, listAll, fitToText, htmlToParagraphs, linkRects, paragraphsOf, styleAllRuns, withParagraphs } from './richtext'
 import { AlignIcon, FloatingBar, FontSizeInput, ListIcon, RichEditor, RichToolbar } from './TextEditing'
 import {
@@ -89,6 +89,7 @@ import {
   type Side,
   type View,
 } from './types'
+import { snapGaps, type GapMark } from './gapsnap'
 import MARKDOWN_GUIDE from '../FLOWBOARD-MARKDOWN.md?raw'
 import './App.css'
 
@@ -114,7 +115,7 @@ interface Guide {
 
 type Drag =
   | { kind: 'pan'; sx: number; sy: number; view: View }
-  | { kind: 'move'; start: Pt; before: Doc; base: Doc; ids: Set<string>; moved: boolean; narrowTo?: string; editId?: string; guides: Guide[] }
+  | { kind: 'move'; start: Pt; before: Doc; base: Doc; ids: Set<string>; moved: boolean; narrowTo?: string; editId?: string; guides: Guide[]; gaps?: GapMark[] }
   | { kind: 'resize'; id: string; dir: string; start: Pt; before: Doc; rect: Rect }
   | { kind: 'marquee'; start: Pt; cur: Pt; base: string[] }
   | { kind: 'create'; shape: ShapeKind; start: Pt; cur: Pt }
@@ -1907,20 +1908,34 @@ export default function App() {
         }
         const movingNodes = d.base.nodes.filter((n) => d.ids.has(n.id))
         let guides: Guide[] = []
+        let gaps: GapMark[] = []
         const box = unionRects(movingNodes)
         if (box && !e.altKey) {
           // Straightening a connector wins over lining up with other shapes.
           const c = snapConnectors(d.base, d.ids, dx, dy, 10 / zoom)
           const others = d.base.nodes.filter((n) => !d.ids.has(n.id))
-          const s = snapMove({ ...box, x: box.x + dx, y: box.y + dy }, others, 6 / zoom)
-          const sx = c.cx ?? s.dx
-          const sy = c.cy ?? s.dy
+          const raw = { ...box, x: box.x + dx, y: box.y + dy }
+          const s = snapMove(raw, others, 6 / zoom)
+          // Equal spacing (FigJam-style) against shapes on screen; sections don't count.
+          const sr = svgRef.current!.getBoundingClientRect()
+          const v = viewRef.current
+          const viewBox = { x: -v.x / v.zoom, y: -v.y / v.zoom, w: sr.width / v.zoom, h: sr.height / v.zoom }
+          const spaced = others.filter((n) => n.kind !== 'section')
+          const gs = snapGaps(raw, spaced, viewBox, 6 / zoom)
+          // The closer of lining up and equal spacing wins on each axis.
+          const gapX = gs.dx !== undefined && (!s.dx || Math.abs(gs.dx) < Math.abs(s.dx))
+          const gapY = gs.dy !== undefined && (!s.dy || Math.abs(gs.dy) < Math.abs(s.dy))
+          const sx = c.cx ?? (gapX ? gs.dx! : s.dx)
+          const sy = c.cy ?? (gapY ? gs.dy! : s.dy)
           dx += e.shiftKey && dx === 0 ? 0 : sx
           dy += e.shiftKey && dy === 0 ? 0 : sy
-          guides = [...c.guides, ...s.guides.filter((g) => (g.x1 === g.x2 ? c.cx === undefined : c.cy === undefined))]
+          const keep = (g: Guide) => (g.x1 === g.x2 ? c.cx === undefined && !gapX : c.cy === undefined && !gapY)
+          guides = [...c.guides, ...s.guides.filter(keep)]
+          // Markers wherever the final spot leaves equal gaps.
+          gaps = snapGaps({ ...box, x: box.x + dx, y: box.y + dy }, spaced, viewBox, 0).marks
         }
         live(() => translate(d.base, d.ids, dx, dy))
-        next = { ...d, moved: true, guides }
+        next = { ...d, moved: true, guides, gaps }
         break
       }
       case 'resize': {
@@ -2603,6 +2618,7 @@ export default function App() {
             })()}
             {drag?.kind === 'move' &&
               drag.guides.map((g, i) => <line key={i} className="guide" x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} strokeWidth={px(1)} />)}
+            {drag?.kind === 'move' && drag.gaps?.map((m, i) => <GapMarker key={'gap' + i} m={m} zoom={zoom} />)}
           </g>
         </svg>
 
