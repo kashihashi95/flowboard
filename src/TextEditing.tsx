@@ -104,12 +104,33 @@ export function FontSizeInput({ value, onChange, onDone }: { value: number; onCh
   )
 }
 
+/** A collapsed range at a screen point, if the browser can find one inside `el`. */
+function caretAt(el: HTMLElement, x: number, y: number): Range | null {
+  type CaretDoc = Document & {
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null
+    caretRangeFromPoint?: (x: number, y: number) => Range | null
+  }
+  const doc = document as CaretDoc
+  let r: Range | null = null
+  if (doc.caretPositionFromPoint) {
+    const pos = doc.caretPositionFromPoint(x, y)
+    if (pos) {
+      r = document.createRange()
+      r.setStart(pos.offsetNode, pos.offset)
+    }
+  } else if (doc.caretRangeFromPoint) r = doc.caretRangeFromPoint(x, y)
+  if (!r || !el.contains(r.startContainer)) return null
+  r.collapse(true)
+  return r
+}
+
 /** The text box shown while editing a shape's text. Its content is plain DOM
  *  managed by the browser's editing commands; it is read back on finish. */
 export function RichEditor({
   n,
   view,
   editorRef,
+  caret,
   onDone,
   onInput,
   links = [],
@@ -118,6 +139,8 @@ export function RichEditor({
   n: NodeEl
   view: View
   editorRef: RefObject<HTMLDivElement | null>
+  /** Screen point to put the caret at; without it all the text is selected. */
+  caret?: { x: number; y: number }
   onDone: () => void
   /** Called as the text changes, so the shape can resize to fit. */
   onInput?: () => void
@@ -221,8 +244,13 @@ export function RichEditor({
     const el = editorRef.current!
     el.innerHTML = paragraphsToHtml(paragraphsOf(n))
     el.focus()
-    const range = document.createRange()
-    range.selectNodeContents(el)
+    const range = (caret && caretAt(el, caret.x, caret.y)) || document.createRange()
+    if (!caret) range.selectNodeContents(el)
+    else if (range.startContainer === document || !el.contains(range.startContainer)) {
+      // Clicked off the text (empty part of the shape): caret at the end.
+      range.selectNodeContents(el)
+      range.collapse(false)
+    }
     const sel = window.getSelection()
     sel?.removeAllRanges()
     sel?.addRange(range)

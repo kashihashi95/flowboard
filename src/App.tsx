@@ -130,6 +130,9 @@ interface Editing {
   kind: 'node' | 'edge'
   id: string
   text: string
+  /** Where a double-click opened the editor (screen point): the caret goes there
+   *  instead of selecting all the text. */
+  caret?: { x: number; y: number }
 }
 
 const MIN_ZOOM = 0.02
@@ -705,10 +708,10 @@ export default function App() {
   // ---------- editing ----------
 
   const startEditing = useCallback(
-    (id: string) => {
+    (id: string, caret?: { x: number; y: number }) => {
       const d = docRef.current
       const n = d.nodes.find((x) => x.id === id)
-      if (n) return n.kind === 'image' ? undefined : setEditing({ kind: 'node', id, text: n.text })
+      if (n) return n.kind === 'image' ? undefined : setEditing({ kind: 'node', id, text: n.text, caret })
       const e = d.edges.find((x) => x.id === id)
       if (e) setEditing({ kind: 'edge', id, text: e.label })
     },
@@ -2213,7 +2216,7 @@ export default function App() {
     // on its name tab it renames the section.
     if (n && (n.kind !== 'section' || contains(sectionTitleRect(n), p))) {
       setSelection([n.id])
-      return startEditing(n.id)
+      return startEditing(n.id, { x: clientX, y: clientY })
     }
     const node = makeNode('text', p.x - DEFAULT_SIZE.text.w / 2, p.y - DEFAULT_SIZE.text.h / 2)
     commit((doc) => ({ ...doc, nodes: [...doc.nodes, node] }))
@@ -2670,6 +2673,7 @@ export default function App() {
               n={editingNode}
               view={view}
               editorRef={editorRef}
+              caret={editing?.caret}
               onDone={finishEditing}
               onInput={onEditInput}
               links={boardPhrases}
