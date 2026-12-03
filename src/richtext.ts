@@ -208,24 +208,45 @@ export function htmlToParagraphs(root: HTMLElement): Paragraph[] {
     return { underline, strike }
   }
 
+  const addRun = (el: Element, text: string) => {
+    const cs = getComputedStyle(el)
+    const { underline, strike } = decorations(el)
+    const run: TextRun = { text }
+    if (Number(cs.fontWeight) >= 600) run.bold = true
+    if (cs.fontStyle === 'italic' || cs.fontStyle === 'oblique') run.italic = true
+    if (underline) run.underline = true
+    if (strike) run.strike = true
+    if (cs.color !== baseColor) run.color = cs.color
+    const link = el.closest<HTMLElement>('[data-link]')
+    if (link && root.contains(link) && link.dataset.link) run.link = link.dataset.link
+    cur!.runs.push(run)
+  }
+  /** True when nothing but empty text or a final <br> follows this node inside its block. */
+  const endsBlock = (node: Node, block: Element) => {
+    for (let n: Node | null = node; n && n !== block; n = n.parentNode) {
+      for (let s = n.nextSibling; s; s = s.nextSibling) {
+        if (s.nodeType === Node.TEXT_NODE && !s.textContent) continue
+        if (s instanceof Element && s.tagName === 'BR' && !s.nextSibling) continue
+        return false
+      }
+    }
+    return true
+  }
+
   const walk = (node: Node, block: Element) => {
     node.childNodes.forEach((child, i) => {
       if (child.nodeType === Node.TEXT_NODE) {
-        const text = (child.textContent ?? '').replace(/ /g, ' ').replace(/\n/g, '')
-        if (!text) return
-        if (!cur) start(block)
-        const el = child.parentElement!
-        const cs = getComputedStyle(el)
-        const { underline, strike } = decorations(el)
-        const run: TextRun = { text }
-        if (Number(cs.fontWeight) >= 600) run.bold = true
-        if (cs.fontStyle === 'italic' || cs.fontStyle === 'oblique') run.italic = true
-        if (underline) run.underline = true
-        if (strike) run.strike = true
-        if (cs.color !== baseColor) run.color = cs.color
-        const link = el.closest<HTMLElement>('[data-link]')
-        if (link && root.contains(link) && link.dataset.link) run.link = link.dataset.link
-        cur!.runs.push(run)
+        // The editor uses pre-wrap, so Shift+Enter (and pasted text) can put a
+        // literal newline in a text node: each one is a line break.
+        if (!child.textContent) return
+        const lines = child.textContent.replace(/ /g, ' ').split('\n')
+        // A newline at the very end of a block only makes the empty last line
+        // visible while typing, like a trailing <br>.
+        if (lines.length > 1 && lines[lines.length - 1] === '' && endsBlock(child, block)) lines.pop()
+        lines.forEach((text, li) => {
+          if (li > 0 || !cur) start(block)
+          if (text) addRun(child.parentElement!, text)
+        })
         return
       }
       if (!(child instanceof Element)) return
