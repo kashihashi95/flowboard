@@ -16,7 +16,7 @@ Online whiteboards need an account, keep your diagrams on someone else's server,
 
 ![Tidy up rearranging a messy board into a layered flowchart](docs/media/flowboard-tidy.gif)
 
-*Tidy up (Shift+T) turns a messy board into a neat layered flowchart.*
+*Tidy up turns a messy board into a neat layered flowchart.*
 
 ## Tech stack
 
@@ -57,8 +57,8 @@ I built Flowboard with Claude Code, directing the agent feature by feature and r
 - Images: paste from the clipboard, drag files onto the board, or upload; resize keeps proportions.
 - Snapping: while you drag a shape, it snaps into line with a connected shape so the connector runs straight (and a dragged connector segment snaps into line with the others).
 - Auto-size: shapes grow wider as you type (then wrap and grow taller) and shrink back when text is removed. Resize a shape by hand to fix its width; it then only grows taller.
-- Physics (Shift+P or the graph button): connected shapes pull together and others push apart, like Obsidian's graph view; drag shapes around while it runs. One undo step reverts it.
-- Tidy up (Shift+T or the button beside Physics) rearranges the board into a layered flowchart (sections kept together and in order) and routes every connector around shapes and words, in separate lanes, with ports spread along each side.
+- Physics (the graph button): connected shapes pull together and others push apart, like Obsidian's graph view; drag shapes around while it runs. Click the button again to stop and put every shape back where it was (one undo step brings the physics layout back).
+- Tidy up (the button beside Physics) rearranges the board into a layered flowchart (sections kept together and in order) and routes every connector around shapes and words, in separate lanes, with ports spread along each side.
 - Light and dark mode follow the system setting.
 
 ### Connectors
