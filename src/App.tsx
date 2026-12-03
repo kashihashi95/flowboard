@@ -1851,6 +1851,11 @@ export default function App() {
     if (n && phrase) {
       return beginDrag({ kind: 'connect', from: { nodeId: n.id, textId: phrase, x: 0, y: 0 }, sourceId: n.id, cur: p, start: p, moved: false })
     }
+    // Shift-drag on a section's body draws a selection box inside it (the name tab still moves it).
+    if (n?.kind === 'section' && e.shiftKey && !addSel && !contains(sectionTitleRect(n), p)) {
+      setSelection([])
+      return beginDrag({ kind: 'marquee', start: p, cur: p, base: [] })
+    }
     const hitId = edgeEl?.dataset.edge ?? n?.id
     if (hitId) {
       let sel = selectionRef.current
