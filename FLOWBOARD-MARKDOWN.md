@@ -210,7 +210,9 @@ The same link in several shapes is just the same highlighted words in each, join
 | `route=` | `route=curved` | `elbow` (default), `straight` or `curved`. |
 | `start=`, `end=` | `end=circle` | Arrowhead: `none`, `triangle`, `arrow`, `triangle-open`, `circle`, `circle-open`, `diamond`, `bar`. |
 | `label=` | `label="Yes, retry"` | Another way to write the label. |
-| `label-at=` | `label-at=30%` | Where along the line the label sits, by length from the start (default 50%, the middle). Dragging a label on the board sets it, and Tidy up sets it to keep labels clear of shapes. Connectors that leave (or arrive at) the same point along a shared trunk with the same label show it once, as a stack with a count; each of them still carries its own `label-at=`. |
+| `label-at=` | `label-at=30%` | Where along the line the label sits, by length from the start (default 50%, the middle). Dragging a label on the board sets it, and Tidy up sets it to keep labels clear of shapes. Connectors that leave (or arrive at) the same point along a shared trunk with the same label show it once, as a stack with a count; each of them still carries its own `label-at=`. Connectors with different labels from the same point run in touching lanes beside the trunk, each in its own color. |
+| `merge=` | `merge=k3f9` | Connectors with the same `merge=` value are merged: they share one label (renaming one renames all), one trunk and one stacked label. Any short name works. Written by **Merge** in the selection toolbar. |
+| `unmerged` | `unmerged` | Split out by **Unmerge**: this connector keeps its own lane and label even beside connectors with the same label. |
 | `points=` | `points=300,120;300,240` | A hand-adjusted elbow route: the corner points between the two ends, as `x,y` pairs separated by `;`. Exports write this when you have dragged a connector's segments. |
 
 ## Positions and automatic layout

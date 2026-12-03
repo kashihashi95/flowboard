@@ -195,7 +195,10 @@ export function cloneDoc(part: Doc, dx: number, dy: number): Doc {
   })
   const moveEnd = (end: EdgeEl['from']) =>
     end.nodeId ? { ...end, nodeId: map.get(end.nodeId) ?? end.nodeId } : { x: end.x + dx, y: end.y + dy }
-  const edges = part.edges.map((e) => ({ ...e, id: uid(), from: moveEnd(e.from), to: moveEnd(e.to) }))
+  // Copies of merged connectors are merged with each other, not with the originals.
+  const groups = new Map<string, string>()
+  const group = (m: string) => groups.get(m) ?? (groups.set(m, uid()), groups.get(m)!)
+  const edges = part.edges.map((e) => ({ ...e, id: uid(), from: moveEnd(e.from), to: moveEnd(e.to), ...(e.merge ? { merge: group(e.merge) } : {}) }))
   return { nodes, edges }
 }
 

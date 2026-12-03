@@ -1,4 +1,4 @@
-import { edgePolyline, LANE, parallelogramSkew } from './geometry'
+import { edgePolyline, laneKey, parallelogramSkew } from './geometry'
 import { outlineOf, strokeOf } from './render'
 import type { Doc, NodeEl, Pt } from './types'
 
@@ -124,31 +124,31 @@ export function crossingColors(doc: Doc, nodes: Map<string, NodeEl>): Map<string
 }
 
 
-/** Which "line" a connector belongs to: connectors with the same label share
- *  a trunk; different labels get lanes of their own. */
-export const laneKey = (label: string) => label.trim()
 
 /** Connectors with different labels that run right beside each other (side by
  *  side in lanes, or along the same stretch) get different colors, like lines
  *  on a transit map. Same-label connectors may share a color. */
+/** Lines this close side by side (center to center) count as running beside each other. */
+const NEAR = 12
+
 export function laneColors(doc: Doc, nodes: Map<string, NodeEl>): Map<string, string> {
   const edges = doc.edges
     .filter((e) => e.route !== 'curved')
     .map((e) => {
       const pts = edgePolyline(e, nodes)
       const segs = segments(pts).filter(([a, b]) => a.x === b.x || a.y === b.y || Math.abs(a.x - b.x) < 0.5 || Math.abs(a.y - b.y) < 0.5)
-      return { e, key: laneKey(e.label), segs, box: bbox(pts), base: strokeOf(e.color) }
+      return { e, key: laneKey(e), segs, box: bbox(pts), base: strokeOf(e.color) }
     })
   const near = ([a, b]: Seg, [c, d]: Seg) => {
     const flat = Math.abs(a.y - b.y) < 0.5
     if (flat !== Math.abs(c.y - d.y) < 0.5) return false
     const gap = flat ? Math.abs(a.y - c.y) : Math.abs(a.x - c.x)
-    if (gap > LANE * 1.5) return false
+    if (gap > NEAR) return false
     const [lo1, hi1] = flat ? [Math.min(a.x, b.x), Math.max(a.x, b.x)] : [Math.min(a.y, b.y), Math.max(a.y, b.y)]
     const [lo2, hi2] = flat ? [Math.min(c.x, d.x), Math.max(c.x, d.x)] : [Math.min(c.y, d.y), Math.max(c.y, d.y)]
     return Math.min(hi1, hi2) - Math.max(lo1, lo2) > 4
   }
-  const pad = LANE * 1.5
+  const pad = NEAR
   const neighbours = edges.map(() => [] as number[])
   for (let i = 0; i < edges.length; i++) {
     for (let j = i + 1; j < edges.length; j++) {

@@ -122,6 +122,10 @@ export interface EdgeEl {
   labelAt?: number
   /** A hand-adjusted elbow route: the corner points between the two ends. */
   points?: Pt[]
+  /** Merged connectors share this id: one label for all, one trunk, one stacked label. */
+  merge?: string
+  /** Split out by Unmerge: never stacks or shares a trunk with same-label connectors. */
+  unmerged?: boolean
 }
 
 export interface Doc {

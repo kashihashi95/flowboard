@@ -5,7 +5,7 @@
 // text on connectors that run together from the same point are drawn once, as
 // a stack, on the stretch they share.
 
-import { dist, edgeGeometry, edgePolyline, polylineAt } from './geometry'
+import { dist, edgeGeometry, edgePolyline, laneKey, polylineAt } from './geometry'
 import type { EdgeEl, NodeEl, Pt } from './types'
 
 /** A label as drawn: one connector's own, or a stack standing for several. */
@@ -96,7 +96,7 @@ export function layoutLabels(edges: EdgeEl[], nodes: Map<string, NodeEl>, skip: 
       const pts = lines.get(e.id)!
       if (stacked.has(e.id) || !e[end].nodeId || pts.length < 2) continue
       const p = end === 'from' ? pts[0] : pts[pts.length - 1]
-      const key = `${e[end].nodeId}|${Math.round(p.x)},${Math.round(p.y)}|${e.label.trim()}`
+      const key = `${e[end].nodeId}|${Math.round(p.x)},${Math.round(p.y)}|${laneKey(e)}`
       groups.set(key, [...(groups.get(key) ?? []), e])
     }
     for (let g of groups.values()) {

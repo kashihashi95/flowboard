@@ -12,7 +12,7 @@ import { TimelinePanel } from './TimelinePanel'
 import { newSim, reheat, step as physicsStep } from './physics'
 import { tidyUp } from './layout'
 import { buildIndex, groupHits, hitFocus, hitRects, search, snippet, uniteRects, type Hit } from './search'
-import { crossingColors, laneColors, laneKey } from './crossing'
+import { crossingColors, laneColors } from './crossing'
 import { isHiddenJoin } from './route'
 import { canWrite, exists, fileIn, forgetRecent, hasAccess, isLocalPage, listBoards, pickOpenFile, pickSaveFile, pickWorkspace, recentWorkspaces, requestAccess, savedWorkspace, useWorkspace as makeCurrentWorkspace, workspaceSupported, writeFile, type WorkspaceFile } from './workspace'
 import { WorkspacePanel } from './WorkspacePanel'
@@ -24,7 +24,7 @@ import {
   anchor,
   nearestOnOutline,
   bundleTrunks,
-  LANE,
+  laneKey,
   setTrunks,
   center,
   contains,
@@ -78,6 +78,7 @@ import {
   save,
   translate,
   useHistory,
+  uid,
 } from './store'
 import {
   FLOW_SHAPES,
@@ -723,7 +724,9 @@ export default function App() {
       const n = d.nodes.find((x) => x.id === id)
       if (n) return n.kind === 'image' ? undefined : setEditing({ kind: 'node', id, text: n.text, caret })
       const e = d.edges.find((x) => x.id === id)
-      if (e) setEditing({ kind: 'edge', id, text: e.label, ids })
+      // Merged connectors share one label: renaming one renames them all.
+      const group = e?.merge ? d.edges.filter((x) => x.merge === e.merge).map((x) => x.id) : undefined
+      if (e) setEditing({ kind: 'edge', id, text: e.label, ids: ids ?? group })
     },
     [docRef, setEditing],
   )
@@ -1514,6 +1517,40 @@ export default function App() {
     void addImages(files, toWorld(e.clientX, e.clientY))
   }
 
+  /** Merge the selected connectors into one line: one label (the first one
+   *  set), one trunk where they leave or arrive at the same point, one stacked label. */
+  const mergeConnectors = useCallback(() => {
+    const ids = new Set(selectionRef.current)
+    const picked = docRef.current.edges.filter((e) => ids.has(e.id))
+    if (picked.length < 2) return
+    const merge = uid()
+    const label = picked.find((e) => e.label.trim())?.label ?? ''
+    commit((d) => ({
+      ...d,
+      edges: d.edges.map((e) => {
+        if (!ids.has(e.id)) return e
+        const { unmerged: _u, ...rest } = e
+        void _u
+        return { ...rest, merge, label }
+      }),
+    }))
+  }, [commit, docRef])
+
+  /** Split the selected connectors apart: each keeps its label but no longer
+   *  stacks or shares a trunk with others (even ones with the same label). */
+  const unmergeConnectors = useCallback(() => {
+    const ids = new Set(selectionRef.current)
+    commit((d) => ({
+      ...d,
+      edges: d.edges.map((e) => {
+        if (!ids.has(e.id)) return e
+        const { merge: _m, ...rest } = e
+        void _m
+        return { ...rest, unmerged: true }
+      }),
+    }))
+  }, [commit])
+
   /** FigJam's "Wrap in new section": a section around the selection. */
   const wrapInSection = useCallback(() => {
     const d = docRef.current
@@ -1852,9 +1889,15 @@ export default function App() {
       }
     }
     // Grabbing a label slides it along its connector (a stacked one along the shared trunk).
-    const labelEl = !shift && !e.altKey ? target.closest<SVGElement>('[data-label]') : null
+    const labelEl = !e.altKey ? target.closest<SVGElement>('[data-label]') : null
     const spot = labelEl ? labelsRef.current.find((x) => x.id === labelEl.dataset.edge) : undefined
-    if (spot) {
+    // Ctrl/⌘-clicking a stacked label adds (or removes) every connector it stands for.
+    if (spot && addSel) {
+      const sel = selectionRef.current
+      const all = spot.members.every((id) => sel.includes(id))
+      return setSelection(all ? sel.filter((id) => !spot.members.includes(id)) : [...new Set([...sel, ...spot.members])])
+    }
+    if (spot && !shift) {
       setSelection(spot.members)
       return beginDrag({ kind: 'label', spot, start: p, grab: { x: p.x - spot.at.x, y: p.y - spot.at.y }, before: docRef.current, moved: false })
     }
@@ -2095,7 +2138,8 @@ export default function App() {
         // Or onto a parallel stretch of another connector beside it, so the two overlap exactly;
         // one with a different label snaps into the lane beside it instead (whichever side is nearer).
         const a = route[d.index], b = route[d.index + 1]
-        const myKey = laneKey(docRef.current.edges.find((x) => x.id === d.id)?.label ?? '')
+        const mine = docRef.current.edges.find((x) => x.id === d.id)
+        const myKey = mine ? laneKey(mine) : ''
         const lo = horizontal ? Math.min(a.x, b.x) : Math.min(a.y, b.y)
         const hi = horizontal ? Math.max(a.x, b.x) : Math.max(a.y, b.y)
         const nm = new Map(docRef.current.nodes.map((n) => [n.id, n]))
@@ -2111,8 +2155,10 @@ export default function App() {
             const qhi = horizontal ? Math.max(q.x, r.x) : Math.max(q.y, r.y)
             if (qhi < lo || qlo > hi) continue
             const v = horizontal ? q.y : q.x
-            if (laneKey(other.label) === myKey) consider(v)
-            else consider(at < v ? v - LANE : v + LANE)
+            // Lanes touch: centers half of each line's width apart.
+            const gap = ((mine?.width ?? 2) + other.width) / 2
+            if (laneKey(other) === myKey) consider(v)
+            else consider(at < v ? v - gap : v + gap)
           }
         }
         if (best !== undefined) {
@@ -3059,6 +3105,16 @@ export default function App() {
                       </div>
                     )}
                   </div>
+                )}
+                {selEdges.length > 1 && new Set(selEdges.map((e) => e.merge ?? `x${e.id}`)).size > 1 && (
+                  <button className="textbtn" title="Join these connectors into one line: one label, one trunk" onClick={mergeConnectors}>
+                    Merge
+                  </button>
+                )}
+                {(selEdges.some((e) => e.merge) || (selEdges.length > 1 && new Set(selEdges.map(laneKey)).size < selEdges.length)) && (
+                  <button className="textbtn" title="Split these connectors apart so each has its own label and lane" onClick={unmergeConnectors}>
+                    Unmerge
+                  </button>
                 )}
                 {selEdges.length === 1 && selNodes.length === 0 && (
                   <button className="textbtn" onClick={() => startEditing(selEdges[0].id)}>

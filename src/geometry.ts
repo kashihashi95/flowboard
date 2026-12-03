@@ -339,8 +339,10 @@ export const setTrunks = (m: Map<string, number>) => {
   trunks = m
 }
 
-/** Space between side-by-side lanes (connectors with different labels on one trunk). */
-export const LANE = 8
+/** Which "line" a connector belongs to. Connectors on the same line share a
+ *  trunk and a stacked label: merged ones, or else ones with the same label.
+ *  Every other line runs in a lane of its own beside the trunk. */
+export const laneKey = (e: EdgeEl) => (e.merge ? `m:${e.merge}` : e.unmerged ? `u:${e.id}` : `l:${e.label.trim()}`)
 
 /** Connectors that leave the same point the same way cross over at the same
  *  place (the one nearest that point), so their shared stretch overlaps; same
@@ -373,13 +375,22 @@ export function bundleTrunks(edges: EdgeEl[], nodes: Map<string, NodeEl>): Map<s
       const o = a === 'x' ? 'y' : 'x'
       const base = g[0].ends[end][o]
       const span = (key: string) => {
-        const vs = g.filter((x) => x.e.label.trim() === key).map((x) => (end === 'p1' ? x.ends.p2 : x.ends.p1)[o])
+        const vs = g.filter((x) => laneKey(x.e) === key).map((x) => (end === 'p1' ? x.ends.p2 : x.ends.p1)[o])
         return Math.max(base, ...vs) - Math.min(base, ...vs)
       }
-      const lanes = [...new Set(g.map((x) => x.e.label.trim()))].sort((k1, k2) => span(k2) - span(k1))
+      const lanes = [...new Set(g.map((x) => laneKey(x.e)))].sort((k1, k2) => span(k2) - span(k1))
+      // Lanes touch side by side: each is one line width over from the last.
+      const offset = (k: number) => {
+        let o = 0
+        for (let i = 1; i <= k; i++) {
+          const w = (key: string) => Math.max(...g.filter((x) => laneKey(x.e) === key).map((x) => x.e.width))
+          o += (w(lanes[i - 1]) + w(lanes[i])) / 2
+        }
+        return o
+      }
       const away = Math.sign(shared - from) || 1
       for (const x of g) {
-        const trunk = shared + away * lanes.indexOf(x.e.label.trim()) * LANE
+        const trunk = shared + away * offset(lanes.indexOf(laneKey(x.e)))
         const far = (end === 'p1' ? x.ends.p2 : x.ends.p1)[a]
         if ((trunk - from) * (far - trunk) > 0 && Math.abs(far - trunk) >= 12) out.set(x.e.id, trunk)
       }
