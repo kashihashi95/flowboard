@@ -139,16 +139,76 @@ export function makeEdge(from: EdgeEl['from'], to: EdgeEl['to'], extra: Partial<
   }
 }
 
-/** `ids` plus every shape sitting fully inside a selected section (or pinned
- *  onto a selected image), since those carry their contents when moved, copied
- *  or exported. */
+/** Sections that can hold `n`: they enclose it and, for a section, are strictly bigger (no cycles). */
+function enclosing(nodes: NodeEl[], n: NodeEl): NodeEl[] {
+  const area = n.w * n.h
+  return nodes.filter((s) => s.kind === 'section' && s.id !== n.id && insideRect(s, n) && (n.kind !== 'section' || s.w * s.h > area + 0.5))
+}
+
+/** The smallest enclosing section; between equally sized ones, `prefer`, else the first. */
+function pickSection(cands: NodeEl[], prefer: string | undefined): NodeEl | undefined {
+  if (!cands.length) return undefined
+  const min = Math.min(...cands.map((s) => s.w * s.h))
+  const ties = cands.filter((s) => s.w * s.h <= min + 0.5)
+  return ties.find((s) => s.id === prefer) ?? ties[0]
+}
+
+/** The section each shape belongs to: the smallest one enclosing it. A stored
+ *  `section` only breaks ties, so a duplicate section laid over its original
+ *  keeps its own copies and leaves the original's shapes alone. */
+export function sectionOwners(nodes: NodeEl[]): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const n of nodes) {
+    const s = pickSection(enclosing(nodes, n), n.section)
+    if (s) out.set(n.id, s.id)
+  }
+  return out
+}
+
+/** `ids` plus everything inside a selected section (nested sections included)
+ *  or pinned onto a selected image, since those carry their contents when
+ *  moved, copied or exported. */
 export function withSectionContents(doc: Doc, ids: Set<string>): Set<string> {
   const out = new Set(ids)
-  const sections = doc.nodes.filter((n) => n.kind === 'section' && ids.has(n.id))
-  for (const s of sections) for (const n of doc.nodes) if (n.id !== s.id && insideRect(s, n)) out.add(n.id)
+  if (!doc.nodes.some((n) => n.kind === 'section' && ids.has(n.id))) {
+    for (const n of doc.nodes) if (n.on && out.has(n.on.id)) out.add(n.id)
+    return out
+  }
+  const kids = new Map<string, string[]>()
+  for (const [child, sec] of sectionOwners(doc.nodes)) kids.set(sec, [...(kids.get(sec) ?? []), child])
+  const queue = [...ids]
+  while (queue.length) {
+    for (const k of kids.get(queue.pop()!) ?? []) {
+      if (out.has(k)) continue
+      out.add(k)
+      queue.push(k)
+    }
+  }
   // Shapes pinned onto a selected image go with it too.
   for (const n of doc.nodes) if (n.on && out.has(n.on.id)) out.add(n.id)
   return out
+}
+
+/** Write each shape's current section into it (so copies carry it). */
+export function stampSections(doc: Doc): Doc {
+  const own = sectionOwners(doc.nodes)
+  return { ...doc, nodes: doc.nodes.map((n) => (own.get(n.id) === n.section ? n : { ...n, section: own.get(n.id) })) }
+}
+
+/** After a move: shapes that moved along with their section stay in it; the
+ *  rest join the smallest section they were dropped in, or none. */
+export function settleSections(doc: Doc, moved: Set<string>): Doc {
+  const own = sectionOwners(doc.nodes)
+  let changed = false
+  const nodes = doc.nodes.map((n) => {
+    if (!moved.has(n.id)) return n
+    const cur = own.get(n.id)
+    const sec = cur && moved.has(cur) ? cur : pickSection(enclosing(doc.nodes, n), cur)?.id
+    if (sec === n.section) return n
+    changed = true
+    return { ...n, section: sec }
+  })
+  return changed ? { ...doc, nodes } : doc
 }
 
 export function nextSectionName(doc: Doc): string {
@@ -171,7 +231,7 @@ export function deleteIds(doc: Doc, ids: Set<string>): Doc {
 /** Copy of the selection: shapes, selected connectors, and connectors running
  *  between two copied shapes. Ends pointing outside the copy become free. */
 export function extract(doc: Doc, ids: Set<string>): Doc {
-  const nodes = doc.nodes.filter((n) => ids.has(n.id))
+  const nodes = stampSections(doc).nodes.filter((n) => ids.has(n.id))
   const nodeIds = new Set(nodes.map((n) => n.id))
   const edges = doc.edges
     .filter((e) => ids.has(e.id) || (e.from.nodeId && e.to.nodeId && nodeIds.has(e.from.nodeId) && nodeIds.has(e.to.nodeId)))
@@ -193,9 +253,14 @@ export function cloneDoc(part: Doc, dx: number, dy: number): Doc {
     // A pinned shape copied with its image stays pinned to the copy.
     return { ...rest, id: map.get(n.id)!, x: n.x + dx, y: n.y + dy, ...(on && img ? { on: { ...on, id: img } } : {}) }
   })
+  // Copies inside a copied section belong to the copy.
+  for (const n of nodes) if (n.section && map.has(n.section)) n.section = map.get(n.section)
   const moveEnd = (end: EdgeEl['from']) =>
     end.nodeId ? { ...end, nodeId: map.get(end.nodeId) ?? end.nodeId } : { x: end.x + dx, y: end.y + dy }
-  const edges = part.edges.map((e) => ({ ...e, id: uid(), from: moveEnd(e.from), to: moveEnd(e.to) }))
+  // Copies of merged connectors are merged with each other, not with the originals.
+  const groups = new Map<string, string>()
+  const group = (m: string) => groups.get(m) ?? (groups.set(m, uid()), groups.get(m)!)
+  const edges = part.edges.map((e) => ({ ...e, id: uid(), from: moveEnd(e.from), to: moveEnd(e.to), ...(e.merge ? { merge: group(e.merge) } : {}) }))
   return { nodes, edges }
 }
 

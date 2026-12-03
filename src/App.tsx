@@ -12,7 +12,7 @@ import { TimelinePanel } from './TimelinePanel'
 import { atHome, newSim, reheat, step as physicsStep } from './physics'
 import { tidyUp } from './layout'
 import { buildIndex, groupHits, hitFocus, hitRects, search, snippet, uniteRects, type Hit } from './search'
-import { crossingColors } from './crossing'
+import { crossingColors, laneColors } from './crossing'
 import { isHiddenJoin } from './route'
 import { canWrite, exists, fileIn, forgetRecent, hasAccess, isLocalPage, listBoards, pickOpenFile, pickSaveFile, pickWorkspace, recentWorkspaces, requestAccess, savedWorkspace, useWorkspace as makeCurrentWorkspace, workspaceSupported, writeFile, type WorkspaceFile } from './workspace'
 import { WorkspacePanel } from './WorkspacePanel'
@@ -24,6 +24,7 @@ import {
   anchor,
   nearestOnOutline,
   bundleTrunks,
+  laneKey,
   setTrunks,
   center,
   contains,
@@ -50,7 +51,8 @@ import {
   type LinkRect,
 } from './geometry'
 import { Icons, ShapeIcon } from './icons'
-import { EdgeView, GapMarker, HeadIcon, LABEL_FONT, ShapeView, strokeOf, SvgDefs } from './render'
+import { EdgeLabel, EdgeView, GapMarker, HeadIcon, LABEL_FONT, ShapeView, strokeOf, SvgDefs } from './render'
+import { labelAtFor, layoutLabels, lengthOf, pointAtLength, projectOnto, type LabelSpot } from './labels'
 import { alignAll, allRuns, autoSize, listAll, fitToText, htmlToParagraphs, linkRects, paragraphsOf, styleAllRuns, withParagraphs } from './richtext'
 import { pinFor } from './pins'
 import { AlignIcon, FloatingBar, FontSizeInput, ListIcon, RichEditor, RichToolbar } from './TextEditing'
@@ -63,6 +65,7 @@ import {
   normalizeDoc,
   drawOrder,
   withSectionContents,
+  settleSections,
   htmlWithBoard,
   boardFromHtml,
   embeddedBoard,
@@ -76,6 +79,7 @@ import {
   save,
   translate,
   useHistory,
+  uid,
 } from './store'
 import {
   FLOW_SHAPES,
@@ -122,18 +126,21 @@ interface Guide {
 
 type Drag =
   | { kind: 'pan'; sx: number; sy: number; view: View }
-  | { kind: 'move'; start: Pt; before: Doc; base: Doc; ids: Set<string>; moved: boolean; narrowTo?: string; editId?: string; guides: Guide[]; gaps?: GapMark[] }
+  | { kind: 'move'; start: Pt; before: Doc; base: Doc; ids: Set<string>; moved: boolean; narrowTo?: string; editId?: string; sectionBody?: string; guides: Guide[]; gaps?: GapMark[] }
   | { kind: 'resize'; id: string; dir: string; start: Pt; before: Doc; rect: Rect }
   | { kind: 'marquee'; start: Pt; cur: Pt; base: string[] }
   | { kind: 'create'; shape: ShapeKind; start: Pt; cur: Pt }
   | { kind: 'connect'; from: EdgeEnd; sourceId?: string; quickSide?: Side; cur: Pt; target?: DropTarget; moved: boolean; start?: Pt }
   | { kind: 'edgeEnd'; id: string; end: 'from' | 'to'; before: Doc; target?: DropTarget }
   | { kind: 'segment'; id: string; index: number; start: Pt; before: Doc; base: Pt[]; d1: Pt; d2: Pt; moved: boolean }
+  | { kind: 'label'; spot: LabelSpot; start: Pt; grab: Pt; before: Doc; moved: boolean }
 
 interface Editing {
   kind: 'node' | 'edge'
   id: string
   text: string
+  /** A stacked label: every connector it stands for gets the new text. */
+  ids?: string[]
   /** Where a double-click opened the editor (screen point): the caret goes there
    *  instead of selecting all the text. */
   caret?: { x: number; y: number }
@@ -322,6 +329,7 @@ export default function App() {
   const fileRef = useRef<HTMLInputElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const editorRef = useRef<HTMLDivElement>(null)
+  const labelsRef = useRef<LabelSpot[]>([])
 
   const nodeMap = useMemo(() => new Map(doc.nodes.map((n) => [n.id, n])), [doc.nodes])
   // Connectors sharing an end share their trunk; routes read this while drawing.
@@ -331,10 +339,31 @@ export default function App() {
   const selNodes = useMemo(() => doc.nodes.filter((n) => selSet.has(n.id)), [doc.nodes, selSet])
   const selEdges = useMemo(() => doc.edges.filter((e) => selSet.has(e.id)), [doc.edges, selSet])
 
-  const flash = useCallback((msg: string) => {
+  const flash = useCallback((msg: string, ms = 2600) => {
     setToast(msg)
-    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), 2600)
+    window.setTimeout(() => setToast((t) => (t === msg ? null : t)), ms)
   }, [])
+
+  // A section dragged by its body and dropped back in place, or moved and then
+  // undone, was probably meant as a selection box: say how, a few times at most,
+  // and never again once Shift-drag inside a section has been used.
+  const sectionMovedAt = useRef(0)
+  const sectionTip = useCallback((used = false) => {
+    try {
+      const n = Number(localStorage.getItem('flowboard.sectionTip') ?? 0)
+      if (used) return localStorage.setItem('flowboard.sectionTip', '99')
+      if (n >= 3) return
+      localStorage.setItem('flowboard.sectionTip', String(n + 1))
+    } catch {
+      if (used) return
+    }
+    flash('Tip: hold Shift and drag to select inside a section', 5000)
+  }, [flash])
+  const undoMove = useCallback(() => {
+    if (Date.now() - sectionMovedAt.current < 5000) sectionTip()
+    sectionMovedAt.current = 0
+    undo()
+  }, [undo, sectionTip])
 
   // ---------- viewport ----------
 
@@ -712,12 +741,14 @@ export default function App() {
   // ---------- editing ----------
 
   const startEditing = useCallback(
-    (id: string, caret?: { x: number; y: number }) => {
+    (id: string, caret?: { x: number; y: number }, ids?: string[]) => {
       const d = docRef.current
       const n = d.nodes.find((x) => x.id === id)
       if (n) return n.kind === 'image' ? undefined : setEditing({ kind: 'node', id, text: n.text, caret })
       const e = d.edges.find((x) => x.id === id)
-      if (e) setEditing({ kind: 'edge', id, text: e.label })
+      // Merged connectors share one label: renaming one renames them all.
+      const group = e?.merge ? d.edges.filter((x) => x.merge === e.merge).map((x) => x.id) : undefined
+      if (e) setEditing({ kind: 'edge', id, text: e.label, ids: ids ?? group })
     },
     [docRef, setEditing],
   )
@@ -783,9 +814,10 @@ export default function App() {
         if (!joins.length && JSON.stringify(paragraphsOf(n)) === JSON.stringify(paragraphsOf(next)) && n.h === next.h && n.w === next.w) return d
         return { nodes: d.nodes.map((x) => (x.id === n.id ? next : x)), edges: [...d.edges, ...joins] }
       }
-      const e = d.edges.find((x) => x.id === ed.id)
-      if (!e || e.label === ed.text.trim()) return d
-      return { ...d, edges: d.edges.map((x) => (x.id === e.id ? { ...x, label: ed.text.trim() } : x)) }
+      const ids = new Set(ed.ids ?? [ed.id])
+      const label = ed.text.trim()
+      if (!d.edges.some((x) => ids.has(x.id) && x.label !== label)) return d
+      return { ...d, edges: d.edges.map((x) => (ids.has(x.id) ? { ...x, label } : x)) }
     })
   }, [live, record, setEditing, docRef])
 
@@ -1507,6 +1539,40 @@ export default function App() {
     void addImages(files, toWorld(e.clientX, e.clientY))
   }
 
+  /** Merge the selected connectors into one line: one label (the first one
+   *  set), one trunk where they leave or arrive at the same point, one stacked label. */
+  const mergeConnectors = useCallback(() => {
+    const ids = new Set(selectionRef.current)
+    const picked = docRef.current.edges.filter((e) => ids.has(e.id))
+    if (picked.length < 2) return
+    const merge = uid()
+    const label = picked.find((e) => e.label.trim())?.label ?? ''
+    commit((d) => ({
+      ...d,
+      edges: d.edges.map((e) => {
+        if (!ids.has(e.id)) return e
+        const { unmerged: _u, ...rest } = e
+        void _u
+        return { ...rest, merge, label }
+      }),
+    }))
+  }, [commit, docRef])
+
+  /** Split the selected connectors apart: each keeps its label but no longer
+   *  stacks or shares a trunk with others (even ones with the same label). */
+  const unmergeConnectors = useCallback(() => {
+    const ids = new Set(selectionRef.current)
+    commit((d) => ({
+      ...d,
+      edges: d.edges.map((e) => {
+        if (!ids.has(e.id)) return e
+        const { merge: _m, ...rest } = e
+        void _m
+        return { ...rest, unmerged: true }
+      }),
+    }))
+  }, [commit])
+
   /** FigJam's "Wrap in new section": a section around the selection. */
   const wrapInSection = useCallback(() => {
     const d = docRef.current
@@ -1559,7 +1625,7 @@ export default function App() {
       if (k === 'z') {
         e.preventDefault()
         if (e.shiftKey) redo()
-        else undo()
+        else undoMove()
       } else if (k === 'y') {
         e.preventDefault()
         redo()
@@ -1932,12 +1998,31 @@ export default function App() {
         return beginDrag({ kind: 'edgeEnd', id, end: end as 'from' | 'to', before: d })
       }
     }
+    // Grabbing a label slides it along its connector (a stacked one along the shared trunk).
+    const labelEl = !e.altKey ? target.closest<SVGElement>('[data-label]') : null
+    const spot = labelEl ? labelsRef.current.find((x) => x.id === labelEl.dataset.edge) : undefined
+    // Ctrl/⌘-clicking a stacked label adds (or removes) every connector it stands for.
+    if (spot && addSel) {
+      const sel = selectionRef.current
+      const all = spot.members.every((id) => sel.includes(id))
+      return setSelection(all ? sel.filter((id) => !spot.members.includes(id)) : [...new Set([...sel, ...spot.members])])
+    }
+    if (spot && !shift) {
+      setSelection(spot.members)
+      return beginDrag({ kind: 'label', spot, start: p, grab: { x: p.x - spot.at.x, y: p.y - spot.at.y }, before: docRef.current, moved: false })
+    }
     const edgeEl = target.closest<SVGElement>('[data-edge]')
     const n = edgeEl ? undefined : hitNode(p)
     // Dragging a highlighted link phrase draws a connector out of it.
     const phrase = n && !shift && !e.altKey ? linkAt(n, p, 2 / viewRef.current.zoom) : undefined
     if (n && phrase) {
       return beginDrag({ kind: 'connect', from: { nodeId: n.id, textId: phrase, x: 0, y: 0 }, sourceId: n.id, cur: p, start: p, moved: false })
+    }
+    // Shift-drag on a section's body draws a selection box inside it (the name tab still moves it).
+    if (n?.kind === 'section' && e.shiftKey && !addSel && !contains(sectionTitleRect(n), p)) {
+      setSelection([])
+      sectionTip(true)
+      return beginDrag({ kind: 'marquee', start: p, cur: p, base: [] })
     }
     const hitId = edgeEl?.dataset.edge ?? n?.id
     if (hitId) {
@@ -1963,7 +2048,8 @@ export default function App() {
         setSelection([...ids])
         live(() => base)
       }
-      return beginDrag({ kind: 'move', start: p, before, base, ids, moved: false, narrowTo, editId, guides: [] })
+      const sectionBody = n?.kind === 'section' && !shift && !contains(sectionTitleRect(n), p) ? n.id : undefined
+      return beginDrag({ kind: 'move', start: p, before, base, ids, moved: false, narrowTo, editId, sectionBody, guides: [] })
     }
     if (!shift) setSelection([])
     // A finger on empty canvas pans, unless "Select area" was picked from the long-press menu.
@@ -2009,6 +2095,28 @@ export default function App() {
     }
     let next: Drag = d
     switch (d.kind) {
+      case 'label': {
+        if (!d.moved && Math.hypot(p.x - d.start.x, p.y - d.start.y) * zoom < 3) return
+        const len = lengthOf(d.spot.track)
+        // Keep clear of the ends (arrowheads), and click back into the middle when near it.
+        const edge = Math.min(24, len / 4)
+        const s = Math.min(Math.max(projectOnto(d.spot.track, { x: p.x - d.grab.x, y: p.y - d.grab.y }), edge), len - edge)
+        const mid = pointAtLength(d.spot.track, len / 2)
+        const toMid = Math.hypot(pointAtLength(d.spot.track, s).x - mid.x, pointAtLength(d.spot.track, s).y - mid.y) * zoom < 8
+        const at = labelAtFor(d.spot, s, toMid)
+        live((doc) => ({
+          ...doc,
+          edges: doc.edges.map((x) => {
+            if (!at.has(x.id)) return x
+            const { labelAt: _old, ...rest } = x
+            void _old
+            const t = at.get(x.id)
+            return t === undefined ? rest : { ...rest, labelAt: t }
+          }),
+        }))
+        next = { ...d, moved: true }
+        break
+      }
       case 'pan':
         stopViewAnimation()
         setView({ ...d.view, x: d.view.x + e.clientX - d.sx, y: d.view.y + e.clientY - d.sy })
@@ -2075,15 +2183,21 @@ export default function App() {
         let h = d.dir.includes('s') ? r.h + dy : d.dir.includes('n') ? r.h - dy : r.h
         const kind = d.before.nodes.find((n) => n.id === d.id)?.kind
         // Images keep their proportions unless Shift is held; other shapes the reverse.
-        if ((kind === 'image' ? !e.shiftKey : e.shiftKey) && d.dir.length === 2) {
-          const aspect = r.w / r.h
+        const keepAspect = kind === 'image' ? !e.shiftKey : e.shiftKey
+        const aspect = r.w / r.h
+        if (keepAspect && d.dir.length === 2) {
           if (w / h > aspect) h = w / aspect
           else w = h * aspect
         }
         w = Math.max(20, w)
         h = Math.max(20, h)
-        const x = d.dir.includes('w') ? r.x + r.w - w : r.x
-        const y = d.dir.includes('n') ? r.y + r.h - h : r.y
+        // Dragging one side with proportions kept grows the other way around the middle.
+        if (keepAspect && d.dir.length === 1 && kind !== 'text') {
+          if (d.dir === 'e' || d.dir === 'w') h = Math.max(20, w / aspect)
+          else w = Math.max(20, h * aspect)
+        }
+        const x = d.dir.includes('w') ? r.x + r.w - w : d.dir === 'n' || d.dir === 's' ? r.x + (r.w - w) / 2 : r.x
+        const y = d.dir.includes('n') ? r.y + r.h - h : d.dir === 'e' || d.dir === 'w' ? r.y + (r.h - h) / 2 : r.y
         live((doc) => ({
           ...doc,
           nodes: doc.nodes.map((n) => {
@@ -2144,8 +2258,11 @@ export default function App() {
           if (i === d.index || i === d.index + 1) return
           consider(horizontal ? q.y : q.x)
         })
-        // Or onto a parallel stretch of another connector beside it, so the two overlap exactly.
+        // Or onto a parallel stretch of another connector beside it, so the two overlap exactly;
+        // one with a different label snaps into the lane beside it instead (whichever side is nearer).
         const a = route[d.index], b = route[d.index + 1]
+        const mine = docRef.current.edges.find((x) => x.id === d.id)
+        const myKey = mine ? laneKey(mine) : ''
         const lo = horizontal ? Math.min(a.x, b.x) : Math.min(a.y, b.y)
         const hi = horizontal ? Math.max(a.x, b.x) : Math.max(a.y, b.y)
         const nm = new Map(docRef.current.nodes.map((n) => [n.id, n]))
@@ -2160,7 +2277,11 @@ export default function App() {
             const qlo = horizontal ? Math.min(q.x, r.x) : Math.min(q.y, r.y)
             const qhi = horizontal ? Math.max(q.x, r.x) : Math.max(q.y, r.y)
             if (qhi < lo || qlo > hi) continue
-            consider(horizontal ? q.y : q.x)
+            const v = horizontal ? q.y : q.x
+            // Lanes touch: centers half of each line's width apart.
+            const gap = ((mine?.width ?? 2) + other.width) / 2
+            if (laneKey(other) === myKey) consider(v)
+            else consider(at < v ? v - gap : v + gap)
           }
         }
         if (best !== undefined) {
@@ -2224,9 +2345,18 @@ export default function App() {
       case 'move':
         // With physics on, the layout is recorded once it settles instead.
         if (d.moved) {
+          // Shapes dropped into (or out of) a section change membership; ones carried by their section don't.
+          live((doc) => settleSections(doc, d.ids))
           if (!physicsRef.current) record(d.before)
           // Let go: the dragged shapes spring back to their tidy spots.
           else reheat(simRef.current, 0.5)
+          const was = d.sectionBody && d.before.nodes.find((x) => x.id === d.sectionBody)
+          const now = d.sectionBody && docRef.current.nodes.find((x) => x.id === d.sectionBody)
+          if (was && now) {
+            // Dropped back where it was (within a few screen pixels): tip now. Otherwise tip if it's undone soon.
+            if (Math.hypot(now.x - was.x, now.y - was.y) * viewRef.current.zoom < 6) sectionTip()
+            else sectionMovedAt.current = Date.now()
+          }
         }
         else {
           if (d.base !== d.before) live(() => d.before)
@@ -2242,6 +2372,7 @@ export default function App() {
         rehome()
         break
       case 'segment':
+      case 'label':
         if (d.moved) record(d.before)
         break
       case 'create': {
@@ -2305,7 +2436,9 @@ export default function App() {
   const onDoubleClick = (e: React.MouseEvent) => {
     // Touch double-taps are handled on pointer up.
     if (Date.now() - lastTouch.current < 800) return
-    openAt(e.target as Element, e.clientX, e.clientY)
+    // With the pointer captured, the event can land on the canvas itself; look at what's under it.
+    const target = e.target === svgRef.current ? (document.elementFromPoint(e.clientX, e.clientY) ?? svgRef.current) : (e.target as Element)
+    openAt(target, e.clientX, e.clientY)
   }
 
   /** Double-click or double-tap: edit what's there, or add text on empty canvas. */
@@ -2318,6 +2451,13 @@ export default function App() {
       setTool('select')
     }
     const p = toWorld(clientX, clientY)
+    // A stacked label is edited as one: the new text goes to every connector in it.
+    const label = target.closest<SVGElement>('[data-label]')
+    const spot = label ? labelsRef.current.find((x) => x.id === label.dataset.edge) : undefined
+    if (spot && spot.members.length > 1) {
+      setSelection(spot.members)
+      return startEditing(spot.id, undefined, spot.members)
+    }
     const edgeId = target.closest<SVGElement>('[data-edge]')?.dataset.edge
     if (edgeId) {
       setSelection([edgeId])
@@ -2378,6 +2518,30 @@ export default function App() {
           )
         })),
   ]
+
+  // Thin grab strips along a selected shape's sides, so it can be resized from anywhere on an
+  // edge, not only the corners. Drawn under the side dots and corner handles, which win.
+  const edgeStrips = (n: NodeEl) => {
+    const half = px(4 * T)
+    const inset = px(9 * T) // leave the corners to the corner handles
+    // A section's name tab sits just above its top edge; don't reach over it.
+    const above = n.kind === 'section' ? Math.min(half, 2) : half
+    const strips: { dir: string; x: number; y: number; w: number; h: number }[] = [
+      { dir: 'e', x: n.x + n.w - half, y: n.y + inset, w: half * 2, h: n.h - inset * 2 },
+      { dir: 'w', x: n.x - half, y: n.y + inset, w: half * 2, h: n.h - inset * 2 },
+    ]
+    if (n.kind !== 'text') {
+      strips.push(
+        { dir: 'n', x: n.x + inset, y: n.y - above, w: n.w - inset * 2, h: above + half },
+        { dir: 's', x: n.x + inset, y: n.y + n.h - half, w: n.w - inset * 2, h: half * 2 },
+      )
+    }
+    return strips
+      .filter((r) => r.w > 0 && r.h > 0)
+      .map((r) => (
+        <rect key={`edge-${r.dir}`} data-handle="resize" data-id={n.id} data-dir={r.dir} className={`edge-grab resize-${r.dir}`} x={r.x} y={r.y} width={r.w} height={r.h} fill="transparent" />
+      ))
+  }
 
   // Handles in the middle of each straight piece of an elbow connector.
   const segmentHandles = (e: EdgeEl) => {
@@ -2452,7 +2616,16 @@ export default function App() {
     return out
   }, [doc.edges, nodeMap, selSet])
 
-  const shownColors = useMemo(() => (crossColors ? crossingColors(doc, nodeMap) : new Map<string, string>()), [crossColors, doc, nodeMap])
+  const labelSpots = useMemo(() => layoutLabels(doc.edges, nodeMap, hiddenJoins), [doc.edges, nodeMap, hiddenJoins])
+  labelsRef.current = labelSpots
+  const edgeById = useMemo(() => new Map(doc.edges.map((e) => [e.id, e])), [doc.edges])
+
+  // Lines with different labels running side by side get colors of their own;
+  // crossing colors (when on) win over those.
+  const shownColors = useMemo(
+    () => new Map([...laneColors(doc, nodeMap), ...(crossColors ? crossingColors(doc, nodeMap) : new Map<string, string>())]),
+    [crossColors, doc, nodeMap],
+  )
 
   const cursor =
     drag?.kind === 'pan'
@@ -2556,8 +2729,14 @@ export default function App() {
               <ShapeView key={n.id} n={n} hideText={editing?.kind === 'node' && editing.id === n.id} />
             ))}
             {doc.edges.filter((e) => !hiddenJoins.has(e.id)).map((e) => (
-              <EdgeView key={e.id} e={e} nodes={nodeMap} color={shownColors.get(e.id)} trunk={trunkMap.get(e.id)} hideLabel={editing?.kind === 'edge' && editing.id === e.id} />
+              <EdgeView key={e.id} e={e} nodes={nodeMap} color={shownColors.get(e.id)} trunk={trunkMap.get(e.id)} hideLabel />
             ))}
+            {/* Labels sit above every line, so a trunk never runs through one. */}
+            {labelSpots.map((l) => {
+              const e = edgeById.get(l.id)
+              if (!e || (editing?.kind === 'edge' && editing.id === l.id)) return null
+              return <EdgeLabel key={l.id} e={e} at={l.at} color={shownColors.get(e.id) ?? strokeOf(e.color)} stack={l.members.length} />
+            })}
           </g>
 
           {diffView && (
@@ -2679,6 +2858,7 @@ export default function App() {
                 </g>
               )
             })}
+            {singleNode && !busy && !editing && edgeStrips(singleNode)}
             {hoverNode && tool === 'select' && !editing && (selection.length <= 1 || !selSet.has(hoverNode.id)) && connectDots(hoverNode)}
             {singleNode && !busy && !editing && hoverNode?.id !== singleNode.id && connectDots(singleNode)}
             {singleNode &&
@@ -2802,6 +2982,7 @@ export default function App() {
         {editingEdge && (
           <EdgeLabelEditor
             e={editingEdge}
+            at={labelSpots.find((l) => l.id === editingEdge.id)?.at}
             nodes={nodeMap}
             view={view}
             text={editing!.text}
@@ -3085,6 +3266,16 @@ export default function App() {
                     )}
                   </div>
                 )}
+                {selEdges.length > 1 && new Set(selEdges.map((e) => e.merge ?? `x${e.id}`)).size > 1 && (
+                  <button className="textbtn" title="Join these connectors into one line: one label, one trunk" onClick={mergeConnectors}>
+                    Merge
+                  </button>
+                )}
+                {(selEdges.some((e) => e.merge) || (selEdges.length > 1 && new Set(selEdges.map(laneKey)).size < selEdges.length)) && (
+                  <button className="textbtn" title="Split these connectors apart so each has its own label and lane" onClick={unmergeConnectors}>
+                    Unmerge
+                  </button>
+                )}
                 {selEdges.length === 1 && selNodes.length === 0 && (
                   <button className="textbtn" onClick={() => startEditing(selEdges[0].id)}>
                     {selEdges[0].label ? 'Edit label' : 'Add label'}
@@ -3218,7 +3409,7 @@ export default function App() {
 
       {/* Top right: history */}
       <div className="chrome topright">
-        <button className="iconbtn" title={`Undo (${MOD}+Z)`} aria-label="Undo" disabled={!canUndo} onClick={undo}>
+        <button className="iconbtn" title={`Undo (${MOD}+Z)`} aria-label="Undo" disabled={!canUndo} onClick={undoMove}>
           <Icons.undo />
         </button>
         <button className="iconbtn" title={`Redo (${MOD}+Shift+Z)`} aria-label="Redo" disabled={!canRedo} onClick={redo}>
@@ -3596,6 +3787,7 @@ function ToolButton({
 
 function EdgeLabelEditor({
   e,
+  at,
   nodes,
   view,
   text,
@@ -3603,6 +3795,8 @@ function EdgeLabelEditor({
   onDone,
 }: {
   e: EdgeEl
+  /** Where the label is drawn (a stacked label sits on the shared trunk). */
+  at?: Pt
   nodes: Map<string, NodeEl>
   view: View
   text: string
@@ -3616,7 +3810,7 @@ function EdgeLabelEditor({
     el.select()
   }, [])
   const z = view.zoom
-  const mid = edgeGeometry(e, nodes).mid
+  const mid = at ?? edgeGeometry(e, nodes).mid
   const lh = lineHeight(LABEL_FONT)
   const lines = text.split('\n')
   const w = Math.max(...lines.map((l) => measure(l, LABEL_FONT)), 60) + 24

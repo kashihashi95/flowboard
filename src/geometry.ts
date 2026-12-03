@@ -339,6 +339,11 @@ export const setTrunks = (m: Map<string, number>) => {
   trunks = m
 }
 
+/** Which "line" a connector belongs to. Connectors on the same line share a
+ *  trunk and a stacked label: merged ones, or else ones with the same label.
+ *  Every other line runs in a lane of its own beside the trunk. */
+export const laneKey = (e: EdgeEl) => (e.merge ? `m:${e.merge}` : e.unmerged ? `u:${e.id}` : `l:${e.label.trim()}`)
+
 /** Connectors that leave the same point the same way cross over at the same
  *  place (the one nearest that point), so their shared stretch overlaps; same
  *  for connectors arriving at one point. Hand-routed connectors keep their route. */
@@ -363,9 +368,31 @@ export function bundleTrunks(edges: EdgeEl[], nodes: Map<string, NodeEl>): Map<s
       const from = g[0].ends[end][a]
       // The cross-over nearest the shared point suits every line that reaches past it.
       const shared = g.map((x) => x.c.mid).reduce((m, v) => (Math.abs(v - from) < Math.abs(m - from) ? v : m))
+      // Connectors with the same label share the trunk; each other label runs
+      // in a lane of its own beside it, one step further from the shared point.
+      // The lane reaching furthest along the trunk runs innermost, so the others'
+      // branches don't cross it.
+      const o = a === 'x' ? 'y' : 'x'
+      const base = g[0].ends[end][o]
+      const span = (key: string) => {
+        const vs = g.filter((x) => laneKey(x.e) === key).map((x) => (end === 'p1' ? x.ends.p2 : x.ends.p1)[o])
+        return Math.max(base, ...vs) - Math.min(base, ...vs)
+      }
+      const lanes = [...new Set(g.map((x) => laneKey(x.e)))].sort((k1, k2) => span(k2) - span(k1))
+      // Lanes touch side by side: each is one line width over from the last.
+      const offset = (k: number) => {
+        let o = 0
+        for (let i = 1; i <= k; i++) {
+          const w = (key: string) => Math.max(...g.filter((x) => laneKey(x.e) === key).map((x) => x.e.width))
+          o += (w(lanes[i - 1]) + w(lanes[i])) / 2
+        }
+        return o
+      }
+      const away = Math.sign(shared - from) || 1
       for (const x of g) {
+        const trunk = shared + away * offset(lanes.indexOf(laneKey(x.e)))
         const far = (end === 'p1' ? x.ends.p2 : x.ends.p1)[a]
-        if ((shared - from) * (far - shared) > 0 && Math.abs(far - shared) >= 12) out.set(x.e.id, shared)
+        if ((trunk - from) * (far - trunk) > 0 && Math.abs(far - trunk) >= 12) out.set(x.e.id, trunk)
       }
     }
   }
@@ -547,10 +574,13 @@ export function edgeGeometry(e: EdgeEl, nodes: Map<string, NodeEl>, trunk?: numb
     const endDir = lead2.length ? norm(sub(b, p2)) : norm(sub(p2, c2))
     const s = Ls ? sub(a, mul(startDir, Ls)) : a
     const t = Le ? sub(b, mul(endDir, Le)) : b
-    const mid = {
-      x: 0.125 * p1.x + 0.375 * c1.x + 0.375 * c2.x + 0.125 * p2.x,
-      y: 0.125 * p1.y + 0.375 * c1.y + 0.375 * c2.y + 0.125 * p2.y,
-    }
+    const mid =
+      e.labelAt === undefined
+        ? {
+            x: 0.125 * p1.x + 0.375 * c1.x + 0.375 * c2.x + 0.125 * p2.x,
+            y: 0.125 * p1.y + 0.375 * c1.y + 0.375 * c2.y + 0.125 * p2.y,
+          }
+        : polylineAt(edgePolyline(e, nodes), e.labelAt)
     const into = (pts: Pt[]) => pts.map((q) => ` L${q.x},${q.y}`).join('')
     return {
       d: `M${s.x},${s.y}${into([...lead1.slice(1), ...(lead1.length ? [p1] : [])])} C${c1.x},${c1.y} ${c2.x},${c2.y} ${p2.x},${p2.y}${into([...lead2.slice(0, -1), t])}`,

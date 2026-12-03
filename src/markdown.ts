@@ -1,6 +1,6 @@
-import { center, insideRect } from './geometry'
+import { center } from './geometry'
 import { parseFlowboardMarkdown, writeFlowboardMarkdown } from './mdformat'
-import { isDoc, normalizeDoc, withSectionContents } from './store'
+import { isDoc, normalizeDoc, sectionOwners, withSectionContents } from './store'
 import { PALETTE, SHAPE_LABELS, type Doc, type EdgeEl, type NodeEl } from './types'
 
 /** Markdown files for Obsidian and similar apps: a Mermaid preview they draw,
@@ -62,20 +62,8 @@ function mermaidArrow(e: EdgeEl): { arrow: string; reverse: boolean } {
   return { arrow: head === 'both' ? '<-->' : head === 'one' ? '-->' : '---', reverse }
 }
 
-/** Smallest section fully containing each shape (sections can nest). */
-function parentSections(nodes: NodeEl[]): Map<string, string> {
-  const sections = nodes.filter((n) => n.kind === 'section')
-  const parent = new Map<string, string>()
-  for (const n of nodes) {
-    let best: NodeEl | undefined
-    for (const s of sections) {
-      if (s.id === n.id || !insideRect(s, n)) continue
-      if (!best || s.w * s.h < best.w * best.h) best = s
-    }
-    if (best) parent.set(n.id, best.id)
-  }
-  return parent
-}
+/** The section each shape belongs to (sections can nest). */
+const parentSections = (nodes: NodeEl[]) => sectionOwners(nodes)
 
 function mermaid(doc: Doc, shortId: (id: string) => string): string[] {
   const nodes = doc.nodes
