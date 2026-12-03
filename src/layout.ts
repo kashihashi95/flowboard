@@ -2,7 +2,8 @@ import { fitToText } from './richtext'
 import { sectionOwners } from './store'
 import { layoutCost, routeEdges } from './route'
 import type { Flow } from './route'
-import type { Doc, NodeEl } from './types'
+import { followPins, withoutPinned } from './pins'
+import type { Doc, EdgeEl, NodeEl } from './types'
 
 /** Automatic layout for boards written without positions: a layered
  *  ("Sugiyama-style") flowchart layout. Each section is laid out as its own
@@ -374,7 +375,7 @@ export function autoLayout(doc: Doc, auto: Set<string>, parent: Map<string, stri
   const edges = doc.edges.map((e) => {
     const a = e.from.nodeId ? placed.get(e.from.nodeId) : undefined
     const b = e.to.nodeId ? placed.get(e.to.nodeId) : undefined
-    if (!a || !b || !auto.has(a.id) || !auto.has(b.id) || e.from.side || e.to.side || e.from.textId || e.to.textId) return e
+    if (!a || !b || !auto.has(a.id) || !auto.has(b.id) || e.from.side || e.to.side || e.from.textId || e.to.textId || e.from.spot || e.to.spot) return e
     // Notes point up (or back) at what they describe.
     if (notes.has(a.id)) return { ...e, from: { ...e.from, side: dir === 'down' ? 'top' : 'left' }, to: { ...e.to, side: dir === 'down' ? 'bottom' : 'right' } } as typeof e
     const back = dir === 'down' ? b.y + b.h <= a.y : b.x + b.w <= a.x
@@ -392,8 +393,10 @@ export function autoLayout(doc: Doc, auto: Set<string>, parent: Map<string, stri
 export const containingSections = (nodes: NodeEl[]): Map<string, string> => sectionOwners(nodes)
 
 /** Rearrange a whole board into a tidy flowchart, keeping it roughly where it was. */
-export function tidyUp(doc: Doc): Doc {
-  if (!doc.nodes.length) return doc
+export function tidyUp(full: Doc): Doc {
+  if (!full.nodes.length) return full
+  // Shapes pinned onto an image ride along with it, and are put back on it before routing.
+  const doc = withoutPinned(full)
   const map = new Map(doc.nodes.map((n) => [n.id, n]))
   // Which way the board already flows: count connectors whose far end sits
   // wholly to the right of the near one, and those wholly below.
@@ -408,20 +411,23 @@ export function tidyUp(doc: Doc): Doc {
   }
   const before = { x: Math.min(...doc.nodes.map((n) => n.x)), y: Math.min(...doc.nodes.map((n) => n.y)) }
   // Pinned sides suited the old arrangement; let connectors pick again.
-  const unpinned: Doc = {
-    // Shapes whose words spill out grow to hold them, so no connector runs over the overflow.
-    nodes: doc.nodes.map((n) => (n.kind === 'section' ? n : fitToText(n))),
-    edges: doc.edges.map((e) => ({
+  const free = (edges: EdgeEl[]) =>
+    edges.map((e) => ({
       ...e,
       points: undefined,
       from: e.from.nodeId ? { ...e.from, side: undefined, at: undefined } : e.from,
       to: e.to.nodeId ? { ...e.to, side: undefined, at: undefined } : e.to,
-    })),
+    }))
+  const unpinned: Doc = {
+    // Shapes whose words spill out grow to hold them, so no connector runs over the overflow.
+    nodes: doc.nodes.map((n) => (n.kind === 'section' ? n : fitToText(n))),
+    edges: free(doc.edges),
   }
   const lay = (dir: Flow) => {
     const laid = autoLayout(unpinned, new Set(doc.nodes.map((n) => n.id)), containingSections(doc.nodes), dir)
-    const nodes = laid.nodes.map((n) => ({ ...n, x: Math.round(n.x + before.x), y: Math.round(n.y + before.y) }))
-    return routeEdges({ nodes, edges: unpinned.edges }, dir)
+    const moved = new Map(laid.nodes.map((n) => [n.id, { ...n, x: Math.round(n.x + before.x), y: Math.round(n.y + before.y) }]))
+    const nodes = followPins({ nodes: full.nodes.map((n) => moved.get(n.id) ?? n), edges: [] }).nodes
+    return routeEdges({ nodes, edges: free(full.edges) }, dir)
   }
   // Lay it out both ways and keep the less tangled one. The way the board
   // already flows wins unless the other is clearly better, so tidying a tidy

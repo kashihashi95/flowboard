@@ -69,7 +69,7 @@ export function diffDocs(older: Doc, newer: Doc): DocDiff {
   const newNodes = new Map(newer.nodes.map((n) => [n.id, n]))
   // A connector is the same when it joins the same shapes (and phrases) with the same style and label.
   const edgeSig = (e: EdgeEl, nodes: Map<string, NodeEl>, mapId: (id?: string) => string | null) => {
-    const end = (p: EdgeEl['from']) => (p.nodeId ? [mapId(p.nodeId), phrase(nodes, p.nodeId, p.textId)] : [Math.round(p.x), Math.round(p.y)])
+    const end = (p: EdgeEl['from']) => (p.nodeId ? [mapId(p.nodeId), phrase(nodes, p.nodeId, p.textId), p.spot ? [Math.round(p.spot.x * 100), Math.round(p.spot.y * 100)] : null] : [Math.round(p.x), Math.round(p.y)])
     return JSON.stringify([end(e.from), end(e.to), e.route, e.color, e.width, e.dashed, e.startHead, e.endHead, e.label])
   }
   const oldSigs = new Map<string, EdgeEl[]>()

@@ -16,7 +16,7 @@ Online whiteboards need an account, keep your diagrams on someone else's server,
 
 ![Tidy up rearranging a messy board into a layered flowchart](docs/media/flowboard-tidy.gif)
 
-*Tidy up (Shift+T) turns a messy board into a neat layered flowchart.*
+*Tidy up turns a messy board into a neat layered flowchart.*
 
 ## Tech stack
 
@@ -56,9 +56,10 @@ I built Flowboard with Claude Code, directing the agent feature by feature and r
 - Sections like FigJam: draw one (Shift+S) or wrap the selection in a new section (Ctrl/⌘+Alt+G); moving, copying or exporting a section brings its contents.
 - Images: paste from the clipboard, drag files onto the board, or upload; resize keeps proportions.
 - Snapping: while you drag a shape, it snaps into line with a connected shape so the connector runs straight (and a dragged connector segment snaps into line with the others).
+- Equal spacing: while you drag a shape, it snaps so its gap to the shape above, below or beside it matches a gap already on screen (or sits exactly halfway between two shapes), and pink markers show the matching gaps with their size, like FigJam. Hold Alt to drag without snapping.
 - Auto-size: shapes grow wider as you type (then wrap and grow taller) and shrink back when text is removed. Resize a shape by hand to fix its width; it then only grows taller.
-- Physics (Shift+P or the graph button): connected shapes pull together and others push apart, like Obsidian's graph view; drag shapes around while it runs. One undo step reverts it.
-- Tidy up (Shift+T or the button beside Physics) rearranges the board into a layered flowchart (sections kept together and in order) and routes every connector around shapes and words, in separate lanes, with ports spread along each side.
+- Physics (the graph button): connected shapes pull together and others push apart, like Obsidian's graph view; drag shapes around while it runs. Click the button again to stop and put every shape back where it was (one undo step brings the physics layout back).
+- Tidy up (the button beside Physics) rearranges the board into a layered flowchart (sections kept together and in order) and routes every connector around shapes and words, in separate lanes, with ports spread along each side.
 - Light and dark mode follow the system setting.
 
 ### Connectors
@@ -69,6 +70,8 @@ I built Flowboard with Claude Code, directing the agent feature by feature and r
 - Eight arrowhead styles for either end of a connector.
 - Connector segments: select an elbow connector and drag the handle on any straight piece to slide it, like FigJam; clicking the Elbow style again resets the route.
 - Attaching anywhere: drop a connector end on a shape's outline and it stays where you dropped it; near the middle of a side it snaps firmly to that side's anchor; dropped deeper inside, it picks the best side.
+- Pinning to a spot in an image: drop a connector end anywhere inside an image (away from its edge), such as on a button in a screenshot, and it stays pinned to that spot when the image is moved or resized. A dot marks the spot when that end has no arrowhead. In Markdown: `shot@40%,25%`.
+- Boxes on images: draw or drop a shape wholly inside an image and it is pinned there: it moves and resizes with the image, is see-through so the picture shows, and keeps its size when you type in it. Drag it off the image to unpin it. In Markdown: `on=shot@70%,66%,20%,17%`.
 - Shared trunks: connectors leaving the same point (or arriving at one) bend at the same place, so their shared stretch is one overlapping line.
 - Loose ends: select a connector whose end isn't attached and pick a shape from its toolbar to add that shape there, already connected.
 - Crossing connectors: when a connector crosses another of the same color, it is shown in a hue of its own (connectors that share a shape are left alone). Turn it off in the menu: Color crossing connectors.
@@ -78,7 +81,7 @@ I built Flowboard with Claude Code, directing the agent feature by feature and r
 
 - Rich text in shapes: bold, italic, underline, strikethrough, text color, alignment, bulleted and numbered lists.
 - Link points: while editing text, select words and press Ctrl/⌘+Shift+K (or the link button); drag the small dot after them to attach a connector to exactly that phrase, or drop a connector end onto it. Drag straight out of highlighted words to draw a connector from them (the filled dot beside the words works too).
-- Reuse a link: while editing text, type `/` to list the links already on the board; keep typing to narrow it, then pick one with Enter, Tab or a click. It is inserted as a link point and joined by a dashed connector to every other place that link appears.
+- Reuse a link: while editing text, type `{` to list the links already on the board; keep typing to narrow it, then pick one with Enter, Tab or a click, or close the brace (`{some words}`) to make those words a link. Press Esc after `{` to type a literal brace. It is inserted as a link point and joined by a dashed connector to every other place that link appears.
 - While editing, resting the pointer on words that are a link elsewhere on the board shows a small "Link" chip; click it to make them a link point joined to the other copies.
 
 ### Export & saving
@@ -88,8 +91,9 @@ I built Flowboard with Claude Code, directing the agent feature by feature and r
 - HTML export: Flowboard itself with the board built in, as one file you can double-click to open and keep editing.
 - Markdown (.md) import and export in Flowboard Markdown, a hand-writable format covering every feature (see FLOWBOARD-MARKDOWN.md). Boards written without positions are laid out automatically; exports include a Mermaid preview for Obsidian.
 - Saving everything: .md (what Save to workspace writes) holds the whole board, plus a hidden history block at the end with the timeline (each track point stored as the changes since the one before, pictures stored once), the view and the toggles. A Flowboard .html (Export → HTML, which goes into the workspace folder when one is set) also carries the timeline's track points, the view and the Diff, Flow and crossing-color toggles; open it directly or with Open file. Older .json saves still open. Menu → Download Markdown guide saves FLOWBOARD-MARKDOWN.md from the app itself.
-- Workspace folder (Chrome/Edge): Menu → Workspace to choose a folder. It lists the charts in it; Ctrl+S saves back to the open file (or a new .md named after the board), Ctrl+Shift+S saves under a new name. The folder is remembered; the browser asks once per visit to use it again.
+- Workspace folder (Chrome/Edge): Menu → Workspace to choose a folder. It lists the charts in it; Ctrl+S saves back to the open file (or a new .md named after the board), Ctrl+Shift+S saves under a new name. The folder is remembered; the browser asks once per visit to use it again. A flowboard.html opened from your computer (a file:// page) can't get the folder back, because Chrome never shows that prompt there: Ctrl+S then opens the system Save dialog (once per visit; later saves go straight to that file) and the panel's Open… uses the system Open dialog.
 - Workspaces: the Workspace panel lists every folder you've used, to switch between them.
+- Cloud storage: the Workspace panel can connect Google Drive, OneDrive or Dropbox instead of a local folder, in any browser and on phones. Each person signs in to their own account, and Flowboard only gets the narrowest access each service offers (Drive: files Flowboard made; OneDrive and Dropbox: an Apps/Flowboard folder). Boards save there as .md; a board opened from the cloud saves itself two seconds after each change. A chip beside the board name shows Saved, Saving…, Offline (the save waits and goes through when the connection is back), Changed elsewhere (click to replace it or keep both), or Sign in to save. Needs the app on a web address (not a file opened from disk) and app IDs set up as below.
 - Updates: Help (?) shows the version. **Check for updates** asks the live site which version it serves, only when you click it; nothing about your board is sent. To update a saved .html, open it with **Open file** in the latest Flowboard and export it again.
 
 ### Review & history
@@ -119,9 +123,40 @@ Press `?` in the app for the full shortcut list.
 | `src/App.tsx` | Canvas interaction, toolbars, style bar, dialogs |
 | `src/exporter.ts` | SVG, PNG, JPG and PDF rendering, downloads, clipboard |
 | `src/ExportPanel.tsx` | The export dialog |
+| `src/bigexport.ts` | Full-detail PNG and PDF of large boards, drawn in tiles and stitched |
+| `src/layout.ts` | Layered flowchart layout: Tidy up, and boards written without positions |
+| `src/route.ts` | Routes connectors around shapes and words, in separate lanes |
+| `src/physics.ts` | Physics: the force layout (connected shapes pull together, others push apart) |
+| `src/crossing.ts` | Gives crossing connectors of the same color a color of their own |
+| `src/gapsnap.ts` | Equal-spacing snap while dragging shapes (FigJam-style gap matching) |
+| `src/mdformat.ts` | Flowboard Markdown: reading and writing boards as text |
+| `src/markdown.ts` | The .md file: Mermaid preview for Obsidian plus the board in Flowboard Markdown |
+| `src/history.ts` | The hidden history block at the end of a .md (timeline, view, toggles) |
+| `src/workspace.ts` | Workspace folders through the File System Access API |
+| `src/WorkspacePanel.tsx` | The Workspace panel |
+| `src/cloud/useCloud.ts` | Cloud storage as a workspace: connect, list, open, autosave, offline retry, conflicts |
+| `src/cloud/providers.ts` | Google Drive, OneDrive and Dropbox behind one small interface |
+| `src/cloud/oauth.ts` | Sign-in pop-up (PKCE) and the pop-up's return to the main window |
+| `src/cloud/config.ts` | The app IDs for each cloud service |
+| `src/cloud/types.ts` | Shared cloud types and errors |
+| `src/cloud/SyncChip.tsx` | The save status chip beside the board name |
+| `src/diff.ts` | How a newer board differs from an older one (Diff) |
+| `src/tracks.ts` | Track points, stored in IndexedDB |
+| `src/TimelinePanel.tsx` | The Timeline panel |
+| `src/search.ts` | Find on the board |
+| `src/version.ts` | This build's version and Check for updates |
 
 ## License
 
 Flowboard is free for personal and other noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE). It is source-available, not open source: commercial use needs a separate license, by agreement. To ask about one, contact me through [my GitHub profile](https://github.com/kashihashi95).
 
 One exception: anyone, including a company, may use Flowboard free of charge to run, take or facilitate the training module [Keep AI Coding Agents Consistent with a Source-of-Truth Board](https://github.com/kashihashi95/agent-source-of-truth-training) and its lab. The exact wording is at the top of [LICENSE](LICENSE).
+
+## Cloud storage setup
+
+Each service needs Flowboard registered once, which gives an app ID (a public value, not a secret). Put the IDs in `src/cloud/config.ts` (or set `VITE_GOOGLE_CLIENT_ID`, `VITE_ONEDRIVE_CLIENT_ID`, `VITE_DROPBOX_CLIENT_ID` for the build). A service without an ID shows as "not set up yet". Google Drive and Dropbox are registered and their IDs are already in `config.ts`; OneDrive is not registered yet. Google's consent screen is in *Testing*, so only listed test users can sign in until it is published. The sign-in return address is the app's own page: `https://kashihashi95.github.io/flowboard/` (add `http://localhost:5173/` for `npm run dev`).
+
+- **Google Drive** (Google Cloud console): create a project, turn on the Google Drive API, set up the OAuth consent screen (scope `.../auth/drive.file` only), then create an OAuth client ID of type *Web application* with the page above as both an authorized JavaScript origin (`https://kashihashi95.github.io`) and an authorized redirect URI. Until the consent screen is published, only listed test users can sign in.
+- **OneDrive** (Microsoft Entra admin center → App registrations): new registration named *Flowboard*, supported accounts *any organizational directory and personal Microsoft accounts*, redirect URI of platform type **Single-page application** set to the page above. API permissions (delegated): `Files.ReadWrite.AppFolder`, `offline_access`, `User.Read`. The app ID is the *Application (client) ID*.
+- **Dropbox** (App Console): create an app with *Scoped access* and *App folder* access, named Flowboard. Under Permissions tick `files.content.read`, `files.content.write` and `account_info.read`. Add the page above as a redirect URI and leave *Allow public clients (Implicit Grant & PKCE)* on. The app ID is the *App key*. Until production approval, up to 500 people can connect.
+

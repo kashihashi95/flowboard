@@ -1,5 +1,6 @@
 import { autoLayout, containingSections, type Direction } from './layout'
 import { routeEdges } from './route'
+import { canPin, followPins, withoutPinned } from './pins'
 import { autoSize, paragraphsOf, withParagraphs } from './richtext'
 import { DEFAULT_SIZE, makeEdge, makeNode } from './store'
 import {
@@ -498,7 +499,7 @@ export function parseFlowboardMarkdown(text: string): ParseResult | null {
     const s = src.trim()
     const free = s.match(/^\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)$/)
     if (free) return { x: Number(free[1]), y: Number(free[2]) }
-    const m = s.match(/^(.*?)(?:\s*\[([^\]]+)\])?(?::(top|right|bottom|left)(?:\s*@\s*([\d.]+)\s*%)?)?$/)
+    const m = s.match(/^(.*?)(?:\s*\[([^\]]+)\])?(?:\s*@\s*([\d.]+)\s*%\s*,\s*([\d.]+)\s*%)?(?::(top|right|bottom|left)(?:\s*@\s*([\d.]+)\s*%)?)?$/)
     if (!m || !m[1].trim()) {
       warnings.push(`Line ${at}: couldn't read "${s}"`)
       return null
@@ -515,8 +516,11 @@ export function parseFlowboardMarkdown(text: string): ParseResult | null {
       n = created
     }
     const end: EdgeEnd = { nodeId: n.id, x: 0, y: 0 }
-    if (m[3] && SIDES.has(m[3])) end.side = m[3] as Side
-    if (end.side && m[4] && Number.isFinite(Number(m[4]))) end.at = Math.min(Math.max(Math.round(Number(m[4]) * 10) / 1000, 0), 1)
+    if (m[5] && SIDES.has(m[5])) end.side = m[5] as Side
+    // shape@40%,25%: pinned to that spot inside the shape (across, down).
+    const pct = (v: string) => Math.min(Math.max(Math.round(Number(v) * 10) / 1000, 0), 1)
+    if (m[3] && m[4] && Number.isFinite(Number(m[3])) && Number.isFinite(Number(m[4]))) end.spot = { x: pct(m[3]), y: pct(m[4]) }
+    else if (end.side && m[6] && Number.isFinite(Number(m[6]))) end.at = pct(m[6])
     if (m[2]) {
       // [phrase], [==phrase==], or [phrase #2] for the second time that wording is highlighted.
       const pm = m[2].trim().match(/^(?:==)?(.*?)(?:==)?(?:\s+#(\d+))?$/)!
@@ -587,11 +591,31 @@ export function parseFlowboardMarkdown(text: string): ParseResult | null {
   }
 
   if (!nodes.length && !edges.length) return null
+  // on=image@x%,y%,w%,h%: pinned onto that image; its place comes from the image.
+  let pinnedCount = 0
+  raws.forEach((raw, i) => {
+    const v = raw.attrs.on
+    if (!v) return
+    const m = v.match(/^#?(.+?)@\s*([\d.]+)%?\s*,\s*([\d.]+)%?\s*,\s*([\d.]+)%?\s*,\s*([\d.]+)%?$/)
+    const img = m && ids.get(m[1])
+    if (!m || !img || img.kind !== 'image' || !canPin(nodes[i])) {
+      warnings.push(`Couldn't pin a shape with on=${v}: write on=image-id@left%,top%,width%,height%`)
+      return
+    }
+    const f = (k: number) => Math.min(Math.max(Number(m[k]) / 100, 0), 1)
+    nodes[i].on = { id: img.id, x: f(2), y: f(3), w: f(4), h: f(5) }
+    auto.delete(nodes[i].id)
+    pinnedCount++
+  })
   let doc: Doc = { nodes, edges }
-  if (auto.size) doc = autoLayout(doc, auto, parent, direction)
+  if (auto.size) {
+    const laid = new Map(autoLayout(withoutPinned(doc), auto, parent, direction).nodes.map((n) => [n.id, n]))
+    doc = { nodes: nodes.map((n) => laid.get(n.id) ?? n), edges }
+  }
+  doc = followPins(doc)
   // Laid out from scratch: route the connectors around the shapes too.
   // (Sides written in the file stay as written.)
-  if (auto.size === nodes.length) doc = routeEdges({ nodes: doc.nodes, edges }, direction)
+  if (auto.size + pinnedCount === nodes.length) doc = routeEdges({ nodes: doc.nodes, edges }, direction)
   // Sections listed with a position but no size wrap what was written under them.
   doc = {
     ...doc,
@@ -673,7 +697,11 @@ export function writeFlowboardMarkdown(doc: Doc, title: string, preface: string[
     if (n.outlineWidth) a.push(`outline-width=${n.outlineWidth}`)
     if (n.outlineDashed) a.push('outline-dashed')
     if (n.fixedSize) a.push('fixed')
-    a.push(`at=${r1(n.x)},${r1(n.y)}`, `size=${r1(n.w)}x${r1(n.h)}`)
+    // Pinned onto an image: its place and size as percentages of the image.
+    const img = n.on && ids.get(n.on.id)
+    const pc = (v: number) => `${Math.round(v * 10000) / 100}%`
+    if (n.on && img) a.push(`on=${img}@${pc(n.on.x)},${pc(n.on.y)},${pc(n.on.w)},${pc(n.on.h)}`)
+    else a.push(`at=${r1(n.x)},${r1(n.y)}`, `size=${r1(n.w)}x${r1(n.h)}`)
     return `{${a.join(' ')}}`
   }
 
@@ -701,6 +729,8 @@ export function writeFlowboardMarkdown(doc: Doc, title: string, preface: string[
   }
 
   const lines: string[] = ['---', 'flowboard: 1', `title: ${JSON.stringify(title)}`, '---', '', `# ${title.trim() || 'Flowchart'}`, '', ...preface]
+  if (doc.nodes.some((n) => n.on && ids.has(n.on.id)))
+    lines.push('<!-- on=image@left%,top%,width%,height% pins a shape onto that image (place and size as % of the image); it moves and resizes with the image. -->', '')
   const emit = (group: string | undefined, level: number) => {
     const members = doc.nodes.filter((n) => parent.get(n.id) === group)
     const shapes = members.filter((n) => n.kind !== 'section')
@@ -720,6 +750,8 @@ export function writeFlowboardMarkdown(doc: Doc, title: string, preface: string[
     lines.push('## Connections', '')
     if (doc.edges.some((e) => e.from.textId || e.to.textId))
       lines.push('<!-- shape[words] attaches the connector to the ==highlighted words== inside that shape. -->', '')
+    if (doc.edges.some((e) => e.from.spot || e.to.spot))
+      lines.push('<!-- image@40%,25% pins the connector to that spot inside the image (40% across, 25% down). -->', '')
     const nodeMap = new Map(doc.nodes.map((n) => [n.id, n]))
     const end = (e: EdgeEnd) => {
       if (!e.nodeId || !nodeMap.has(e.nodeId)) return `(${r1(e.x)}, ${r1(e.y)})`
@@ -729,7 +761,8 @@ export function writeFlowboardMarkdown(doc: Doc, title: string, preface: string[
         const g = linkGroups(paragraphsOf(n)).find((x) => x.id === e.textId)
         if (g) s += `[${g.phrase}${g.nth > 1 ? ` #${g.nth}` : ''}]`
       }
-      if (e.side) s += `:${e.side}${e.at !== undefined && !e.textId ? `@${Math.round(e.at * 1000) / 10}%` : ''}`
+      else if (e.spot) s += `@${Math.round(e.spot.x * 1000) / 10}%,${Math.round(e.spot.y * 1000) / 10}%`
+      if (e.side) s += `:${e.side}${e.at !== undefined && !e.textId && !e.spot ? `@${Math.round(e.at * 1000) / 10}%` : ''}`
       return s
     }
     for (const e of doc.edges) {
