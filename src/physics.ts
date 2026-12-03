@@ -29,7 +29,8 @@ const MARGIN = 18
 
 /** One frame. Returns new top-left positions for shapes that moved, or null when settled. */
 export function step(doc: Doc, sim: Sim, pinned: Set<string>): Map<string, Pt> | null {
-  const bodies = doc.nodes.filter((n) => n.kind !== 'section')
+  // Shapes pinned onto an image ride along with it.
+  const bodies = doc.nodes.filter((n) => n.kind !== 'section' && !n.on)
   if (!bodies.length || sim.alpha < 0.004) return null
   const c = bodies.map((n) => ({ x: n.x + n.w / 2, y: n.y + n.h / 2 }))
   const r = bodies.map((n) => Math.hypot(n.w, n.h) / 2)
@@ -74,9 +75,12 @@ export function step(doc: Doc, sim: Sim, pinned: Set<string>): Map<string, Pt> |
     }
   }
 
+  // A connector to a pinned shape pulls on its image.
+  const holder = new Map(doc.nodes.filter((n) => n.on).map((n) => [n.id, n.on!.id]))
+  const body = (id?: string) => (id ? index.get(holder.get(id) ?? id) : undefined)
   for (const e of doc.edges) {
-    const i = e.from.nodeId ? index.get(e.from.nodeId) : undefined
-    const j = e.to.nodeId ? index.get(e.to.nodeId) : undefined
+    const i = body(e.from.nodeId)
+    const j = body(e.to.nodeId)
     if (i === undefined || j === undefined || i === j) continue
     const dx = c[j].x - c[i].x
     const dy = c[j].y - c[i].y

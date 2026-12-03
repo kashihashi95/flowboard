@@ -20,6 +20,8 @@ function ShapeOutline({ n }: { n: NodeEl }) {
   const stroke = outlineOf(n) ?? 'none'
   const common = {
     fill: pal.fill,
+    // Pinned onto an image (a box around a button in a screenshot): see-through, so the picture shows.
+    fillOpacity: n.on ? (n.color === 'ink' ? 0 : 0.3) : undefined,
     stroke,
     strokeWidth: sw,
     strokeLinejoin: 'round' as const,
@@ -257,6 +259,9 @@ export const EdgeView = memo(function EdgeView({
       />
       <Head head={e.startHead} tip={g.start} dir={g.startDir} width={e.width} color={color} />
       <Head head={e.endHead} tip={g.end} dir={g.endDir} width={e.width} color={color} />
+      {/* A dot marks an end pinned to a spot inside an image, unless an arrowhead already does. */}
+      {e.from.spot && e.startHead === 'none' && <circle cx={g.start.x} cy={g.start.y} r={e.width + 2.5} fill={color} stroke="#fff" strokeWidth={1.5} />}
+      {e.to.spot && e.endHead === 'none' && <circle cx={g.end.x} cy={g.end.y} r={e.width + 2.5} fill={color} stroke="#fff" strokeWidth={1.5} />}
       {labelLines.length > 0 && (
         <g>
           <rect

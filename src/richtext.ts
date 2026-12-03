@@ -338,10 +338,12 @@ export function fitToText(n: NodeEl): NodeEl {
 /** Size a shape to its text: wider for longer lines (up to a limit, then the
  *  text wraps and the shape grows taller), and smaller again when text is
  *  removed, never below `base`. The shape stays centred sideways and keeps
- *  its top edge. Stickies keep their width; shapes sized by hand only grow. */
+ *  its top edge. Stickies keep their width; shapes sized by hand or pinned onto
+ *  an image only grow. */
 export function autoSize(n: NodeEl, base: { w: number; h: number }): NodeEl {
   if (n.kind === 'image' || n.kind === 'section') return n
-  if (n.fixedSize) return fitToText(n)
+  // Sized by hand, or a box pinned over part of an image: keep the size, only grow to fit.
+  if (n.fixedSize || n.on) return fitToText(n)
   if (n.kind === 'sticky') return fitToText({ ...n, h: base.h })
   const longest = Math.max(
     ...paragraphsOf(n).map((p) => p.runs.reduce((s, r) => s + measureRun(r.text, r, n.fontSize), 0) + (p.list ? n.fontSize * 1.3 : 0)),

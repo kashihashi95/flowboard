@@ -84,6 +84,10 @@
 .overlay .anchor.on {
   fill: var(--accent);
 }
+.overlay .spot-cross {
+  stroke: var(--accent);
+  pointer-events: none;
+}
 .overlay .marquee {
   fill: var(--accent);
   fill-opacity: 0.08;
