@@ -90,6 +90,7 @@ I built Flowboard with Claude Code, directing the agent feature by feature and r
 - Saving everything: .md (what Save to workspace writes) holds the whole board, plus a hidden history block at the end with the timeline (each track point stored as the changes since the one before, pictures stored once), the view and the toggles. A Flowboard .html (Export → HTML, which goes into the workspace folder when one is set) also carries the timeline's track points, the view and the Diff, Flow and crossing-color toggles; open it directly or with Open file. Older .json saves still open. Menu → Download Markdown guide saves FLOWBOARD-MARKDOWN.md from the app itself.
 - Workspace folder (Chrome/Edge): Menu → Workspace to choose a folder. It lists the charts in it; Ctrl+S saves back to the open file (or a new .md named after the board), Ctrl+Shift+S saves under a new name. The folder is remembered; the browser asks once per visit to use it again.
 - Workspaces: the Workspace panel lists every folder you've used, to switch between them.
+- Cloud storage: the Workspace panel can connect Google Drive, OneDrive or Dropbox instead of a local folder, in any browser and on phones. Each person signs in to their own account, and Flowboard only gets the narrowest access each service offers (Drive: files Flowboard made; OneDrive and Dropbox: an Apps/Flowboard folder). Boards save there as .md; a board opened from the cloud saves itself two seconds after each change. A chip beside the board name shows Saved, Saving…, Offline (the save waits and goes through when the connection is back), Changed elsewhere (click to replace it or keep both), or Sign in to save. Needs the app on a web address (not a file opened from disk) and app IDs set up as below.
 - Updates: Help (?) shows the version. **Check for updates** asks the live site which version it serves, only when you click it; nothing about your board is sent. To update a saved .html, open it with **Open file** in the latest Flowboard and export it again.
 
 ### Review & history
@@ -129,6 +130,12 @@ Press `?` in the app for the full shortcut list.
 | `src/history.ts` | The hidden history block at the end of a .md (timeline, view, toggles) |
 | `src/workspace.ts` | Workspace folders through the File System Access API |
 | `src/WorkspacePanel.tsx` | The Workspace panel |
+| `src/cloud/useCloud.ts` | Cloud storage as a workspace: connect, list, open, autosave, offline retry, conflicts |
+| `src/cloud/providers.ts` | Google Drive, OneDrive and Dropbox behind one small interface |
+| `src/cloud/oauth.ts` | Sign-in pop-up (PKCE) and the pop-up's return to the main window |
+| `src/cloud/config.ts` | The app IDs for each cloud service |
+| `src/cloud/types.ts` | Shared cloud types and errors |
+| `src/cloud/SyncChip.tsx` | The save status chip beside the board name |
 | `src/diff.ts` | How a newer board differs from an older one (Diff) |
 | `src/tracks.ts` | Track points, stored in IndexedDB |
 | `src/TimelinePanel.tsx` | The Timeline panel |
@@ -140,3 +147,12 @@ Press `?` in the app for the full shortcut list.
 Flowboard is free for personal and other noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE). It is source-available, not open source: commercial use needs a separate license, by agreement. To ask about one, contact me through [my GitHub profile](https://github.com/kashihashi95).
 
 One exception: anyone, including a company, may use Flowboard free of charge to run, take or facilitate the training module [Keep AI Coding Agents Consistent with a Source-of-Truth Board](https://github.com/kashihashi95/agent-source-of-truth-training) and its lab. The exact wording is at the top of [LICENSE](LICENSE).
+
+## Cloud storage setup
+
+Each service needs Flowboard registered once, which gives an app ID (a public value, not a secret). Put the IDs in `src/cloud/config.ts` (or set `VITE_GOOGLE_CLIENT_ID`, `VITE_ONEDRIVE_CLIENT_ID`, `VITE_DROPBOX_CLIENT_ID` for the build). A service without an ID shows as "not set up yet". The sign-in return address is the app's own page: `https://kashihashi95.github.io/flowboard/` (add `http://localhost:5173/` for `npm run dev`).
+
+- **Google Drive** (Google Cloud console): create a project, turn on the Google Drive API, set up the OAuth consent screen (scope `.../auth/drive.file` only), then create an OAuth client ID of type *Web application* with the page above as both an authorized JavaScript origin (`https://kashihashi95.github.io`) and an authorized redirect URI. Until the consent screen is published, only listed test users can sign in.
+- **OneDrive** (Microsoft Entra admin center → App registrations): new registration named *Flowboard*, supported accounts *any organizational directory and personal Microsoft accounts*, redirect URI of platform type **Single-page application** set to the page above. API permissions (delegated): `Files.ReadWrite.AppFolder`, `offline_access`, `User.Read`. The app ID is the *Application (client) ID*.
+- **Dropbox** (App Console): create an app with *Scoped access* and *App folder* access, named Flowboard. Under Permissions tick `files.content.read`, `files.content.write` and `account_info.read`. Add the page above as a redirect URI and leave *Allow public clients (Implicit Grant & PKCE)* on. The app ID is the *App key*. Until production approval, up to 500 people can connect.
+
