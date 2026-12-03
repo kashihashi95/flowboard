@@ -1515,8 +1515,6 @@ export default function App() {
     if (e.key === '[') return reorder(false)
     if (e.key === 'I' && e.shiftKey) return imageInputRef.current?.click()
     if (e.key === 'S' && e.shiftKey) return setTool('section')
-    if (e.key === 'P' && e.shiftKey) return togglePhysics()
-    if (e.key === 'T' && e.shiftKey) return tidy()
     if (e.key === 'J' && e.shiftKey) return jumpToOtherEnd()
     if (e.key === 'D' && e.shiftKey) return setShowDiff((v) => !v)
     if (e.key === 'F' && e.shiftKey) return toggleFlow()
@@ -1560,19 +1558,43 @@ export default function App() {
   // ---------- physics ----------
 
   const physicsBefore = useRef<Doc | null>(null)
-  const togglePhysics = useCallback(() => {
-    const on = !physicsRef.current
-    physicsRef.current = on
-    setPhysics(on)
-    if (on) {
-      simRef.current = newSim()
-      physicsBefore.current = docRef.current
-    } else if (physicsBefore.current) {
-      // The whole physics session becomes one undo step.
-      record(physicsBefore.current)
+  // Where every shape stood when physics was turned on, so turning it off can put them back.
+  const physicsStart = useRef<Map<string, { x: number; y: number }> | null>(null)
+  const startPhysics = useCallback(() => {
+    physicsRef.current = true
+    setPhysics(true)
+    simRef.current = newSim()
+    physicsBefore.current = docRef.current
+    physicsStart.current = new Map(docRef.current.nodes.map((n) => [n.id, { x: n.x, y: n.y }]))
+  }, [docRef])
+  // Stops the simulation. With revert, every shape goes back to where it was when physics
+  // started (including shapes dragged meanwhile), as one undo step.
+  const stopPhysics = useCallback(
+    (revert: boolean) => {
+      physicsRef.current = false
+      setPhysics(false)
+      const start = physicsStart.current
+      physicsStart.current = null
+      if (physicsBefore.current) record(physicsBefore.current)
       physicsBefore.current = null
-    }
-  }, [docRef, record])
+      if (!revert || !start) return
+      commit((d) => {
+        let changed = false
+        const nodes = d.nodes.map((n) => {
+          const s = start.get(n.id)
+          if (!s || (s.x === n.x && s.y === n.y)) return n
+          changed = true
+          return { ...n, x: s.x, y: s.y }
+        })
+        return changed ? { ...d, nodes } : d
+      })
+    },
+    [commit, record],
+  )
+  const togglePhysics = useCallback(() => {
+    if (physicsRef.current) stopPhysics(true)
+    else startPhysics()
+  }, [startPhysics, stopPhysics])
 
   useEffect(() => {
     if (!physics) return
@@ -1603,11 +1625,11 @@ export default function App() {
   }, [doc.nodes.length, doc.edges.length])
 
   const tidy = useCallback(() => {
-    if (physicsRef.current) togglePhysics()
+    if (physicsRef.current) stopPhysics(false)
     const next = tidyUp(docRef.current)
     commit(() => next)
     requestAnimationFrame(() => fitView(next))
-  }, [commit, docRef, fitView, togglePhysics])
+  }, [commit, docRef, fitView, stopPhysics])
 
   const beginDrag = (d: Drag) => {
     dragRef.current = d
@@ -3152,12 +3174,12 @@ export default function App() {
           className={`iconbtn${physics ? ' on' : ''}`}
           aria-label="Physics"
           aria-pressed={physics}
-          title={physics ? 'Physics on: shapes pull and push like a graph (Shift+P to stop)' : 'Physics: let shapes pull and push like a graph (Shift+P)'}
+          title={physics ? 'Physics on: click again to stop and put every shape back where it was' : 'Physics: let shapes pull and push like a graph'}
           onClick={togglePhysics}
         >
           <Icons.physics />
         </button>
-        <button className="iconbtn" aria-label="Tidy up" title="Tidy up: rearrange into a neat flowchart (Shift+T)" onClick={tidy}>
+        <button className="iconbtn" aria-label="Tidy up" title="Tidy up: rearrange into a neat flowchart" onClick={tidy}>
           <Icons.tidy />
         </button>
         <span className="sep" />
@@ -3376,8 +3398,6 @@ const SHORTCUTS: [string, string][] = [
   ['Double-click', 'Edit text, or add text on empty canvas'],
   ['Enter', 'Edit the selected shape or line label'],
   ['Drag a blue dot', 'Draw a connector; let go on empty canvas to add a new shape there'],
-  ['Shift+P', 'Physics on/off: connected shapes pull together, others push apart'],
-  ['Shift+T', 'Tidy up into a neat flowchart'],
   ['Shift+D', 'Diff view: highlight changes since the file was opened or saved'],
   ['Shift+F', 'Flow view: moving dots show which way each connector points'],
   ['Drag a connector handle', 'Slide one piece of an elbow connector'],

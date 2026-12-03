@@ -218,7 +218,7 @@ The same link in several shapes is just the same highlighted words in each, join
 
 When Flowboard lays a chart out, it also routes the connectors: they leave and enter shapes straight, spread along each side in the order that avoids crossing at the shape, go around shapes, words and section titles instead of through them, and run in separate lanes when several share a gap. Connectors that loop back go around the outside. The routes are written into the file as `points=`, so they come back the same.
 
-Once a board is open, the **Tidy up** button (Shift+T) does the same for a board you have drawn: it keeps your sections together and in their order, keeps shapes in roughly the order you put them, grows boxes whose words spill out, and picks whichever direction (down or right) tangles less.
+Once a board is open, the **Tidy up** button does the same for a board you have drawn: it keeps your sections together and in their order, keeps shapes in roughly the order you put them, grows boxes whose words spill out, and picks whichever direction (down or right) tangles less.
 
 ## A complete example
 
