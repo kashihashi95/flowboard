@@ -71,10 +71,11 @@ function outlinePoints(n: NodeEl): Pt[] {
 }
 
 /** Display colors for connectors that need a different one; the rest keep theirs. */
-export function crossingColors(doc: Doc, nodes: Map<string, NodeEl>): Map<string, string> {
+/** `shownAs`: colors connectors already show instead of their own (lane colors). */
+export function crossingColors(doc: Doc, nodes: Map<string, NodeEl>, shownAs?: Map<string, string>): Map<string, string> {
   const edges = doc.edges.map((e) => {
     const pts = edgePolyline(e, nodes)
-    return { e, segs: segments(pts), box: bbox(pts), base: strokeOf(e.color) }
+    return { e, segs: segments(pts), box: bbox(pts), base: shownAs?.get(e.id) ?? strokeOf(e.color) }
   })
   const neighbours = edges.map(() => [] as number[])
   for (let i = 0; i < edges.length; i++) {
@@ -167,9 +168,14 @@ export function laneColors(doc: Doc, nodes: Map<string, NodeEl>): Map<string, st
   const shown: string[] = edges.map((E) => E.base)
   const byKey = new Map<string, string>()
   const out = new Map<string, string>()
+  // A band of lines side by side counts as one group: every line in it gets a
+  // color of its own, not just a different one from the lines right beside it.
+  const band = edges.map((_, i) => i)
+  const root = (i: number): number => (band[i] === i ? i : (band[i] = root(band[i])))
+  neighbours.forEach((ns, i) => ns.forEach((j) => (band[root(i)] = root(j))))
   edges.forEach((E, i) => {
     if (!neighbours[i].length) return
-    const taken = new Set(neighbours[i].filter((j) => j < i).map((j) => shown[j]))
+    const taken = new Set(edges.map((_, j) => j).filter((j) => j < i && root(j) === root(i) && edges[j].key !== E.key).map((j) => shown[j]))
     const same = byKey.get(`${E.key}|${E.base}`)
     const pick = (same && !taken.has(same) ? same : undefined) ?? [E.base, ...HUES].find((c) => !taken.has(c)) ?? E.base
     shown[i] = pick

@@ -26,6 +26,7 @@ import {
   bundleTrunks,
   laneKey,
   setTrunks,
+  setPacked,
   center,
   contains,
   DIR,
@@ -52,6 +53,7 @@ import {
 } from './geometry'
 import { Icons, ShapeIcon } from './icons'
 import { EdgeLabel, EdgeView, GapMarker, HeadIcon, LABEL_FONT, ShapeView, strokeOf, SvgDefs } from './render'
+import { packLanes } from './pack'
 import { labelAtFor, layoutLabels, lengthOf, pointAtLength, projectOnto, type LabelSpot } from './labels'
 import { alignAll, allRuns, autoSize, listAll, fitToText, htmlToParagraphs, linkRects, paragraphsOf, styleAllRuns, withParagraphs } from './richtext'
 import { pinFor } from './pins'
@@ -350,6 +352,9 @@ export default function App() {
   // Connectors sharing an end share their trunk; routes read this while drawing.
   const trunkMap = useMemo(() => bundleTrunks(doc.edges, nodeMap), [doc.edges, nodeMap])
   setTrunks(trunkMap)
+  // Lines side by side are drawn touching; routes read this while drawing.
+  const packedMap = useMemo(() => packLanes(doc.edges, nodeMap), [doc.edges, nodeMap, trunkMap])
+  setPacked(packedMap)
   const selSet = useMemo(() => new Set(selection), [selection])
   const selNodes = useMemo(() => doc.nodes.filter((n) => selSet.has(n.id)), [doc.nodes, selSet])
   const selEdges = useMemo(() => doc.edges.filter((e) => selSet.has(e.id)), [doc.edges, selSet])
@@ -2730,7 +2735,10 @@ export default function App() {
   // Lines with different labels running side by side get colors of their own;
   // crossing colors (when on) win over those.
   const shownColors = useMemo(
-    () => new Map([...laneColors(doc, nodeMap), ...(crossColors ? crossingColors(doc, nodeMap) : new Map<string, string>())]),
+    () => {
+      const lanes = laneColors(doc, nodeMap)
+      return new Map([...lanes, ...(crossColors ? crossingColors(doc, nodeMap, lanes) : new Map<string, string>())])
+    },
     [crossColors, doc, nodeMap],
   )
 
