@@ -67,6 +67,7 @@ I built Flowboard with Claude Code, directing the agent feature by feature and r
 - Connectors that stay attached when shapes move, with elbow, curved or straight routing, arrowheads at either end, dashed lines, three thicknesses and labels.
 - Hover a shape and drag one of its blue dots to connect it; click a dot to add the next step in that direction, already connected.
 - Drag a connector out of a shape and let go on empty canvas: a new shape appears there, connected, ready for its text. Shift+click a shape to edit its text straight away; Ctrl/⌘+click adds to the selection.
+- Hold Ctrl with shapes selected (any kind, including sections and images): a small menu opens at the pointer. Move up and let go of Ctrl for a new shape there, connected from every selected shape; move down and let go to pull connectors from all of them, then click the shape to connect them to (Esc or a click on empty canvas cancels). Clicking a choice works too. Ctrl shortcuts, Ctrl+click and Ctrl+scroll are unaffected: the menu waits about a third of a second and steps aside if another key, a click or a scroll comes first.
 - Eight arrowhead styles for either end of a connector.
 - Connector segments: select an elbow connector and drag the handle on any straight piece to slide it, like FigJam; clicking the Elbow style again resets the route.
 - Attaching anywhere: drop a connector end on a shape's outline and it stays where you dropped it; near the middle of a side it snaps firmly to that side's anchor; dropped deeper inside, it picks the best side.

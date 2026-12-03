@@ -1867,3 +1867,67 @@ button.cloudbtn:hover:not(:disabled) {
     padding: 0 7px;
   }
 }
+
+/* Hold-Ctrl connect menu */
+.ctrlmenu {
+  position: fixed;
+  width: 0;
+  height: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+.ctrlmenu-hub {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 22px;
+  height: 22px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font: 600 11px/22px system-ui, sans-serif;
+  text-align: center;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
+  animation: ctrlmenu-in 120ms ease-out;
+}
+.ctrlmenu-choice {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  padding: 7px 12px;
+  border: 1px solid var(--line, rgba(0, 0, 0, 0.12));
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--fg);
+  font: 500 13px system-ui, sans-serif;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  pointer-events: auto;
+  animation: ctrlmenu-in 120ms ease-out;
+}
+.ctrlmenu-choice svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ctrlmenu-choice.on,
+.ctrlmenu-choice:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+@keyframes ctrlmenu-in {
+  from {
+    opacity: 0;
+  }
+}
+.toast.pull-hint {
+  bottom: calc(128px + env(safe-area-inset-bottom, 0px));
+}
