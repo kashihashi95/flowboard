@@ -63,6 +63,7 @@ import {
   normalizeDoc,
   drawOrder,
   withSectionContents,
+  settleSections,
   htmlWithBoard,
   boardFromHtml,
   embeddedBoard,
@@ -2142,6 +2143,8 @@ export default function App() {
       case 'move':
         // With physics on, the layout is recorded once it settles instead.
         if (d.moved) {
+          // Shapes dropped into (or out of) a section change membership; ones carried by their section don't.
+          live((doc) => settleSections(doc, d.ids))
           if (!physicsRef.current) record(d.before)
         }
         else {
