@@ -1987,15 +1987,21 @@ export default function App() {
         let h = d.dir.includes('s') ? r.h + dy : d.dir.includes('n') ? r.h - dy : r.h
         const kind = d.before.nodes.find((n) => n.id === d.id)?.kind
         // Images keep their proportions unless Shift is held; other shapes the reverse.
-        if ((kind === 'image' ? !e.shiftKey : e.shiftKey) && d.dir.length === 2) {
-          const aspect = r.w / r.h
+        const keepAspect = kind === 'image' ? !e.shiftKey : e.shiftKey
+        const aspect = r.w / r.h
+        if (keepAspect && d.dir.length === 2) {
           if (w / h > aspect) h = w / aspect
           else w = h * aspect
         }
         w = Math.max(20, w)
         h = Math.max(20, h)
-        const x = d.dir.includes('w') ? r.x + r.w - w : r.x
-        const y = d.dir.includes('n') ? r.y + r.h - h : r.y
+        // Dragging one side with proportions kept grows the other way around the middle.
+        if (keepAspect && d.dir.length === 1 && kind !== 'text') {
+          if (d.dir === 'e' || d.dir === 'w') h = Math.max(20, w / aspect)
+          else w = Math.max(20, h * aspect)
+        }
+        const x = d.dir.includes('w') ? r.x + r.w - w : d.dir === 'n' || d.dir === 's' ? r.x + (r.w - w) / 2 : r.x
+        const y = d.dir.includes('n') ? r.y + r.h - h : d.dir === 'e' || d.dir === 'w' ? r.y + (r.h - h) / 2 : r.y
         live((doc) => ({
           ...doc,
           nodes: doc.nodes.map((n) => {
@@ -2287,6 +2293,30 @@ export default function App() {
           )
         })),
   ]
+
+  // Thin grab strips along a selected shape's sides, so it can be resized from anywhere on an
+  // edge, not only the corners. Drawn under the side dots and corner handles, which win.
+  const edgeStrips = (n: NodeEl) => {
+    const half = px(4 * T)
+    const inset = px(9 * T) // leave the corners to the corner handles
+    // A section's name tab sits just above its top edge; don't reach over it.
+    const above = n.kind === 'section' ? Math.min(half, 2) : half
+    const strips: { dir: string; x: number; y: number; w: number; h: number }[] = [
+      { dir: 'e', x: n.x + n.w - half, y: n.y + inset, w: half * 2, h: n.h - inset * 2 },
+      { dir: 'w', x: n.x - half, y: n.y + inset, w: half * 2, h: n.h - inset * 2 },
+    ]
+    if (n.kind !== 'text') {
+      strips.push(
+        { dir: 'n', x: n.x + inset, y: n.y - above, w: n.w - inset * 2, h: above + half },
+        { dir: 's', x: n.x + inset, y: n.y + n.h - half, w: n.w - inset * 2, h: half * 2 },
+      )
+    }
+    return strips
+      .filter((r) => r.w > 0 && r.h > 0)
+      .map((r) => (
+        <rect key={`edge-${r.dir}`} data-handle="resize" data-id={n.id} data-dir={r.dir} className={`edge-grab resize-${r.dir}`} x={r.x} y={r.y} width={r.w} height={r.h} fill="transparent" />
+      ))
+  }
 
   // Handles in the middle of each straight piece of an elbow connector.
   const segmentHandles = (e: EdgeEl) => {
@@ -2588,6 +2618,7 @@ export default function App() {
                 </g>
               )
             })}
+            {singleNode && !busy && !editing && edgeStrips(singleNode)}
             {hoverNode && tool === 'select' && !editing && (selection.length <= 1 || !selSet.has(hoverNode.id)) && connectDots(hoverNode)}
             {singleNode && !busy && !editing && hoverNode?.id !== singleNode.id && connectDots(singleNode)}
             {singleNode &&
