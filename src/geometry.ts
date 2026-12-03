@@ -339,6 +339,9 @@ export const setTrunks = (m: Map<string, number>) => {
   trunks = m
 }
 
+/** Space between side-by-side lanes (connectors with different labels on one trunk). */
+export const LANE = 8
+
 /** Connectors that leave the same point the same way cross over at the same
  *  place (the one nearest that point), so their shared stretch overlaps; same
  *  for connectors arriving at one point. Hand-routed connectors keep their route. */
@@ -363,9 +366,22 @@ export function bundleTrunks(edges: EdgeEl[], nodes: Map<string, NodeEl>): Map<s
       const from = g[0].ends[end][a]
       // The cross-over nearest the shared point suits every line that reaches past it.
       const shared = g.map((x) => x.c.mid).reduce((m, v) => (Math.abs(v - from) < Math.abs(m - from) ? v : m))
+      // Connectors with the same label share the trunk; each other label runs
+      // in a lane of its own beside it, one step further from the shared point.
+      // The lane reaching furthest along the trunk runs innermost, so the others'
+      // branches don't cross it.
+      const o = a === 'x' ? 'y' : 'x'
+      const base = g[0].ends[end][o]
+      const span = (key: string) => {
+        const vs = g.filter((x) => x.e.label.trim() === key).map((x) => (end === 'p1' ? x.ends.p2 : x.ends.p1)[o])
+        return Math.max(base, ...vs) - Math.min(base, ...vs)
+      }
+      const lanes = [...new Set(g.map((x) => x.e.label.trim()))].sort((k1, k2) => span(k2) - span(k1))
+      const away = Math.sign(shared - from) || 1
       for (const x of g) {
+        const trunk = shared + away * lanes.indexOf(x.e.label.trim()) * LANE
         const far = (end === 'p1' ? x.ends.p2 : x.ends.p1)[a]
-        if ((shared - from) * (far - shared) > 0 && Math.abs(far - shared) >= 12) out.set(x.e.id, shared)
+        if ((trunk - from) * (far - trunk) > 0 && Math.abs(far - trunk) >= 12) out.set(x.e.id, trunk)
       }
     }
   }

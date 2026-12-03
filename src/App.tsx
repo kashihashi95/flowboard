@@ -12,7 +12,7 @@ import { TimelinePanel } from './TimelinePanel'
 import { newSim, reheat, step as physicsStep } from './physics'
 import { tidyUp } from './layout'
 import { buildIndex, groupHits, hitFocus, hitRects, search, snippet, uniteRects, type Hit } from './search'
-import { crossingColors } from './crossing'
+import { crossingColors, laneColors, laneKey } from './crossing'
 import { isHiddenJoin } from './route'
 import { canWrite, exists, fileIn, forgetRecent, hasAccess, isLocalPage, listBoards, pickOpenFile, pickSaveFile, pickWorkspace, recentWorkspaces, requestAccess, savedWorkspace, useWorkspace as makeCurrentWorkspace, workspaceSupported, writeFile, type WorkspaceFile } from './workspace'
 import { WorkspacePanel } from './WorkspacePanel'
@@ -24,6 +24,7 @@ import {
   anchor,
   nearestOnOutline,
   bundleTrunks,
+  LANE,
   setTrunks,
   center,
   contains,
@@ -2091,8 +2092,10 @@ export default function App() {
           if (i === d.index || i === d.index + 1) return
           consider(horizontal ? q.y : q.x)
         })
-        // Or onto a parallel stretch of another connector beside it, so the two overlap exactly.
+        // Or onto a parallel stretch of another connector beside it, so the two overlap exactly;
+        // one with a different label snaps into the lane beside it instead (whichever side is nearer).
         const a = route[d.index], b = route[d.index + 1]
+        const myKey = laneKey(docRef.current.edges.find((x) => x.id === d.id)?.label ?? '')
         const lo = horizontal ? Math.min(a.x, b.x) : Math.min(a.y, b.y)
         const hi = horizontal ? Math.max(a.x, b.x) : Math.max(a.y, b.y)
         const nm = new Map(docRef.current.nodes.map((n) => [n.id, n]))
@@ -2107,7 +2110,9 @@ export default function App() {
             const qlo = horizontal ? Math.min(q.x, r.x) : Math.min(q.y, r.y)
             const qhi = horizontal ? Math.max(q.x, r.x) : Math.max(q.y, r.y)
             if (qhi < lo || qlo > hi) continue
-            consider(horizontal ? q.y : q.x)
+            const v = horizontal ? q.y : q.x
+            if (laneKey(other.label) === myKey) consider(v)
+            else consider(at < v ? v - LANE : v + LANE)
           }
         }
         if (best !== undefined) {
@@ -2410,7 +2415,12 @@ export default function App() {
   labelsRef.current = labelSpots
   const edgeById = useMemo(() => new Map(doc.edges.map((e) => [e.id, e])), [doc.edges])
 
-  const shownColors = useMemo(() => (crossColors ? crossingColors(doc, nodeMap) : new Map<string, string>()), [crossColors, doc, nodeMap])
+  // Lines with different labels running side by side get colors of their own;
+  // crossing colors (when on) win over those.
+  const shownColors = useMemo(
+    () => new Map([...laneColors(doc, nodeMap), ...(crossColors ? crossingColors(doc, nodeMap) : new Map<string, string>())]),
+    [crossColors, doc, nodeMap],
+  )
 
   const cursor =
     drag?.kind === 'pan'
