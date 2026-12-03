@@ -65,6 +65,9 @@ export interface NodeEl extends Rect {
   fixedSize?: boolean
   /** Image data (a data: URL) for image nodes. */
   src?: string
+  /** The section this shape was last placed in. Only settles a tie when two
+   *  equally sized sections both enclose it (a duplicate laid over its original). */
+  section?: string
   /** Pinned onto an image (a box over a button in a screenshot): where it sits,
    *  as 0–1 fractions of that image, so it moves and resizes with it. */
   on?: ImagePin
@@ -122,6 +125,10 @@ export interface EdgeEl {
   labelAt?: number
   /** A hand-adjusted elbow route: the corner points between the two ends. */
   points?: Pt[]
+  /** Merged connectors share this id: one label for all, one trunk, one stacked label. */
+  merge?: string
+  /** Split out by Unmerge: never stacks or shares a trunk with same-label connectors. */
+  unmerged?: boolean
 }
 
 export interface Doc {

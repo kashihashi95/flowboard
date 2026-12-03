@@ -58,13 +58,13 @@ I built Flowboard with Claude Code, directing the agent feature by feature and r
 - Snapping: while you drag a shape, it snaps into line with a connected shape so the connector runs straight (and a dragged connector segment snaps into line with the others).
 - Equal spacing: while you drag a shape, it snaps so its gap to the shape above, below or beside it matches a gap already on screen (or sits exactly halfway between two shapes), and pink markers show the matching gaps with their size, like FigJam. Hold Alt to drag without snapping.
 - Auto-size: shapes grow wider as you type (then wrap and grow taller) and shrink back when text is removed. Resize a shape by hand to fix its width; it then only grows taller.
-- Physics (the graph button): connected shapes pull together and others push apart, like Obsidian's graph view; drag shapes around while it runs. Click the button again to stop and put every shape back where it was (one undo step brings the physics layout back).
+- Physics (the graph button): the board wobbles like Obsidian's graph view (connected shapes pull together, others push apart) and settles into the Tidy up layout; drag shapes around while it runs and they spring back to their tidy spots. Click the button again to stop and put every shape back where it was (one undo step brings the physics layout back).
 - Tidy up (the button beside Physics) rearranges the board into a layered flowchart (sections kept together and in order) and routes every connector around shapes and words, in separate lanes, with ports spread along each side.
 - Light and dark mode follow the system setting.
 
 ### Connectors
 
-- Connectors that stay attached when shapes move, with elbow, curved or straight routing, arrowheads at either end, dashed lines, three thicknesses and labels.
+- Connectors that stay attached when shapes move, with elbow, curved or straight routing, arrowheads at either end, dashed lines, three thicknesses and labels. Drag a label to slide it along its line. Connectors on a shared trunk with the same label show it once, as a stack with a count (click it to select them all, double-click to rename them all). Connectors with different labels that leave the same point run in their own touching lanes beside the trunk, each in its own color, and a dragged segment snaps into the lane beside a differently labeled line instead of on top of it. Select several connectors to **Merge** them (one shared label, renaming one renames all, one trunk) or **Unmerge** them (each keeps its own lane and label).
 - Hover a shape and drag one of its blue dots to connect it; click a dot to add the next step in that direction, already connected.
 - Drag a connector out of a shape and let go on empty canvas: a new shape appears there, connected, ready for its text. Shift+click a shape to edit its text straight away; Ctrl/⌘+click adds to the selection.
 - Hold Ctrl with shapes selected (any kind, including sections and images): a small menu opens at the pointer. Move up and let go of Ctrl for a new shape there, connected from every selected shape; move down and let go to pull connectors from all of them, then click the shape to connect them to (Esc or a click on empty canvas cancels). Clicking a choice works too. Ctrl shortcuts, Ctrl+click and Ctrl+scroll are unaffected: the menu waits about a third of a second and steps aside if another key, a click or a scroll comes first.
@@ -127,7 +127,7 @@ Press `?` in the app for the full shortcut list.
 | `src/bigexport.ts` | Full-detail PNG and PDF of large boards, drawn in tiles and stitched |
 | `src/layout.ts` | Layered flowchart layout: Tidy up, and boards written without positions |
 | `src/route.ts` | Routes connectors around shapes and words, in separate lanes |
-| `src/physics.ts` | Physics: the force layout (connected shapes pull together, others push apart) |
+| `src/physics.ts` | Physics: springs to the Tidy up layout plus a fading force layout (connected shapes pull together, others push apart) |
 | `src/crossing.ts` | Gives crossing connectors of the same color a color of their own |
 | `src/gapsnap.ts` | Equal-spacing snap while dragging shapes (FigJam-style gap matching) |
 | `src/mdformat.ts` | Flowboard Markdown: reading and writing boards as text |
