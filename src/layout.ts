@@ -1,5 +1,5 @@
-import { insideRect } from './geometry'
 import { fitToText } from './richtext'
+import { sectionOwners } from './store'
 import { layoutCost, routeEdges } from './route'
 import type { Flow } from './route'
 import type { Doc, NodeEl } from './types'
@@ -388,19 +388,8 @@ export function autoLayout(doc: Doc, auto: Set<string>, parent: Map<string, stri
   return { nodes, edges }
 }
 
-/** The smallest section fully containing each shape. */
-export function containingSections(nodes: NodeEl[]): Map<string, string> {
-  const out = new Map<string, string>()
-  for (const n of nodes) {
-    let best: NodeEl | undefined
-    for (const s of nodes) {
-      if (s.kind !== 'section' || s.id === n.id || !insideRect(s, n)) continue
-      if (!best || s.w * s.h < best.w * best.h) best = s
-    }
-    if (best) out.set(n.id, best.id)
-  }
-  return out
-}
+/** The section each shape belongs to (see sectionOwners). */
+export const containingSections = (nodes: NodeEl[]): Map<string, string> => sectionOwners(nodes)
 
 /** Rearrange a whole board into a tidy flowchart, keeping it roughly where it was. */
 export function tidyUp(doc: Doc): Doc {

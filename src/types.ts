@@ -65,6 +65,9 @@ export interface NodeEl extends Rect {
   fixedSize?: boolean
   /** Image data (a data: URL) for image nodes. */
   src?: string
+  /** The section this shape was last placed in. Only settles a tie when two
+   *  equally sized sections both enclose it (a duplicate laid over its original). */
+  section?: string
 }
 
 /** One end of a connector. When attached, `nodeId` is set and `side` pins the

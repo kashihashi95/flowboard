@@ -605,6 +605,8 @@ export function parseFlowboardMarkdown(text: string): ParseResult | null {
       return { ...n, w: Math.max(x2 - n.x, 120), h: Math.max(y2 - n.y, 80) }
     }),
   }
+  // Remember which section each shape was written under.
+  doc = { ...doc, nodes: doc.nodes.map((n) => (parent.has(n.id) ? { ...n, section: parent.get(n.id) } : n)) }
   return { doc, title, warnings }
 }
 
