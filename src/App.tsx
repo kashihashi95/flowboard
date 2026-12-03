@@ -9,7 +9,7 @@ import { linkGroups } from './mdformat'
 import { diffDocs, withAffected } from './diff'
 import { currentTrackKey, loadTrack, rememberTrackKey, saveTrack, type TrackPoint } from './tracks'
 import { TimelinePanel } from './TimelinePanel'
-import { newSim, reheat, step as physicsStep } from './physics'
+import { atHome, newSim, reheat, step as physicsStep } from './physics'
 import { tidyUp } from './layout'
 import { buildIndex, groupHits, hitFocus, hitRects, search, snippet, uniteRects, type Hit } from './search'
 import { crossingColors, laneColors } from './crossing'
@@ -1724,35 +1724,113 @@ export default function App() {
   // ---------- physics ----------
 
   const physicsBefore = useRef<Doc | null>(null)
-  // Where every shape stood when physics was turned on, so turning it off can put them back.
-  const physicsStart = useRef<Map<string, { x: number; y: number }> | null>(null)
+  // Every shape's place and size and every connector when physics was turned on, so turning it off can put them back.
+  const physicsStart = useRef<{ nodes: Map<string, Rect>; edges: Map<string, EdgeEl> } | null>(null)
+  // The Tidy up layout physics comes to rest in: its connectors, routed for it,
+  // and the same connectors with their routes let go, for while shapes move.
+  const physicsTidy = useRef<{ routed: Map<string, EdgeEl>; free: Map<string, EdgeEl>; showing: boolean } | null>(null)
+  // Works out the Tidy up layout for the board as it is now. When it already had
+  // a home, the new one is shifted to line up with it, so adding a shape doesn't
+  // send the whole board somewhere else.
+  const physicsHome = useCallback((doc: Doc, old: Map<string, Rect> | null) => {
+    const tidied = tidyUp(doc)
+    let dx = 0
+    let dy = 0
+    let k = 0
+    if (old) {
+      for (const n of tidied.nodes) {
+        const o = old.get(n.id)
+        if (!o || n.kind === 'section') continue
+        dx += o.x + o.w / 2 - (n.x + n.w / 2)
+        dy += o.y + o.h / 2 - (n.y + n.h / 2)
+        k++
+      }
+    }
+    dx = k ? Math.round(dx / k) : 0
+    dy = k ? Math.round(dy / k) : 0
+    const home = new Map<string, Rect>(tidied.nodes.map((n) => [n.id, { x: n.x + dx, y: n.y + dy, w: n.w, h: n.h }]))
+    const moved = (e: EdgeEl): EdgeEl => ({
+      ...e,
+      points: e.points?.map((p) => ({ x: p.x + dx, y: p.y + dy })),
+      from: e.from.nodeId ? e.from : { ...e.from, x: e.from.x + dx, y: e.from.y + dy },
+      to: e.to.nodeId ? e.to : { ...e.to, x: e.to.x + dx, y: e.to.y + dy },
+    })
+    const loose = (e: EdgeEl): EdgeEl => ({
+      ...e,
+      points: undefined,
+      from: e.from.nodeId ? { ...e.from, side: undefined, at: undefined } : e.from,
+      to: e.to.nodeId ? { ...e.to, side: undefined, at: undefined } : e.to,
+    })
+    physicsTidy.current = {
+      routed: new Map(tidied.edges.map((e) => [e.id, moved(e)])),
+      free: new Map(doc.edges.map((e) => [e.id, loose(e)])),
+      showing: false,
+    }
+    return home
+  }, [])
+  // Puts the connectors in their Tidy up routes once the board rests there, and lets them go again when it moves.
+  const physicsEdges = useCallback(
+    (routed: boolean) => {
+      const t = physicsTidy.current
+      if (!t || t.showing === routed) return
+      t.showing = routed
+      const pick = routed ? t.routed : t.free
+      live((doc) => ({ ...doc, edges: doc.edges.map((e) => pick.get(e.id) ?? e) }))
+    },
+    [live],
+  )
   const startPhysics = useCallback(() => {
     physicsRef.current = true
     setPhysics(true)
-    simRef.current = newSim()
-    physicsBefore.current = docRef.current
-    physicsStart.current = new Map(docRef.current.nodes.map((n) => [n.id, { x: n.x, y: n.y }]))
-  }, [docRef])
+    const doc = docRef.current
+    physicsBefore.current = doc
+    physicsStart.current = {
+      nodes: new Map(doc.nodes.map((n) => [n.id, { x: n.x, y: n.y, w: n.w, h: n.h }])),
+      edges: new Map(doc.edges.map((e) => [e.id, e])),
+    }
+    simRef.current = newSim(physicsHome(doc, null))
+    physicsTidy.current!.showing = true
+    physicsEdges(false)
+  }, [docRef, physicsHome, physicsEdges])
+  // Something about the board changed (shapes added, removed, resized or retyped):
+  // find the new tidy layout and stir things toward it.
+  const rehome = useCallback(() => {
+    if (!physicsRef.current) return
+    const sim = simRef.current
+    const wasRouted = physicsTidy.current?.showing ?? false
+    sim.home = physicsHome(docRef.current, sim.home)
+    physicsTidy.current!.showing = wasRouted
+    physicsEdges(false)
+    reheat(sim, 0.7)
+  }, [docRef, physicsHome, physicsEdges])
   // Stops the simulation. With revert, every shape goes back to where it was when physics
-  // started (including shapes dragged meanwhile), as one undo step.
+  // started (including shapes dragged meanwhile), and connectors get their old routes back, as one undo step.
   const stopPhysics = useCallback(
     (revert: boolean) => {
       physicsRef.current = false
       setPhysics(false)
       const start = physicsStart.current
       physicsStart.current = null
+      physicsTidy.current = null
       if (physicsBefore.current) record(physicsBefore.current)
       physicsBefore.current = null
       if (!revert || !start) return
       commit((d) => {
         let changed = false
         const nodes = d.nodes.map((n) => {
-          const s = start.get(n.id)
-          if (!s || (s.x === n.x && s.y === n.y)) return n
+          const s = start.nodes.get(n.id)
+          if (!s || (s.x === n.x && s.y === n.y && s.w === n.w && s.h === n.h)) return n
           changed = true
-          return { ...n, x: s.x, y: s.y }
+          return { ...n, ...s }
         })
-        return changed ? { ...d, nodes } : d
+        const edges = d.edges.map((e) => {
+          const s = start.edges.get(e.id)
+          if (!s || s === e) return e
+          changed = true
+          // Keep anything changed meanwhile other than the route.
+          return { ...e, points: s.points, from: { ...e.from, side: s.from.side, at: s.from.at }, to: { ...e.to, side: s.to.side, at: s.to.at } }
+        })
+        return changed ? { ...d, nodes, edges } : d
       })
     },
     [commit, record],
@@ -1775,20 +1853,30 @@ export default function App() {
       if (ed?.kind === 'node') pinned.add(ed.id)
       const moved = physicsStep(docRef.current, simRef.current, pinned)
       if (moved) {
+        physicsEdges(false)
         live((doc) => ({ ...doc, nodes: doc.nodes.map((n) => (moved.has(n.id) ? { ...n, ...moved.get(n.id)! } : n)) }))
       } else if (!d && physicsBefore.current && physicsBefore.current !== docRef.current) {
+        // At rest in the tidy layout: connectors take their Tidy up routes too.
+        if (atHome(docRef.current, simRef.current)) physicsEdges(true)
         record(physicsBefore.current)
         physicsBefore.current = docRef.current
       }
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [physics, docRef, live, record])
+  }, [physics, docRef, live, record, physicsEdges])
 
-  // Adding or removing shapes or connectors stirs the layout again.
+  // Adding or removing shapes or connectors finds the new tidy layout and stirs the board toward it.
   useEffect(() => {
-    if (physicsRef.current) reheat(simRef.current, 0.7)
-  }, [doc.nodes.length, doc.edges.length])
+    rehome()
+  }, [doc.nodes.length, doc.edges.length, rehome])
+  // So does finishing typing in a shape, which can change the size it needs.
+  const wasEditing = useRef(false)
+  useEffect(() => {
+    const now = editing?.kind === 'node'
+    if (wasEditing.current && !now) rehome()
+    wasEditing.current = now
+  }, [editing, rehome])
 
   const tidy = useCallback(() => {
     if (physicsRef.current) stopPhysics(false)
@@ -2260,6 +2348,8 @@ export default function App() {
           // Shapes dropped into (or out of) a section change membership; ones carried by their section don't.
           live((doc) => settleSections(doc, d.ids))
           if (!physicsRef.current) record(d.before)
+          // Let go: the dragged shapes spring back to their tidy spots.
+          else reheat(simRef.current, 0.5)
           const was = d.sectionBody && d.before.nodes.find((x) => x.id === d.sectionBody)
           const now = d.sectionBody && docRef.current.nodes.find((x) => x.id === d.sectionBody)
           if (was && now) {
@@ -2279,6 +2369,7 @@ export default function App() {
       case 'resize':
       case 'edgeEnd':
         record(d.before)
+        rehome()
         break
       case 'segment':
       case 'label':
@@ -3516,7 +3607,7 @@ export default function App() {
           className={`iconbtn${physics ? ' on' : ''}`}
           aria-label="Physics"
           aria-pressed={physics}
-          title={physics ? 'Physics on: click again to stop and put every shape back where it was' : 'Physics: let shapes pull and push like a graph'}
+          title={physics ? 'Physics on: click again to stop and put every shape back where it was' : 'Physics: shapes wobble like a graph and settle into a tidy layout'}
           onClick={togglePhysics}
         >
           <Icons.physics />

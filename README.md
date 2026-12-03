@@ -58,7 +58,7 @@ I built Flowboard with Claude Code, directing the agent feature by feature and r
 - Snapping: while you drag a shape, it snaps into line with a connected shape so the connector runs straight (and a dragged connector segment snaps into line with the others).
 - Equal spacing: while you drag a shape, it snaps so its gap to the shape above, below or beside it matches a gap already on screen (or sits exactly halfway between two shapes), and pink markers show the matching gaps with their size, like FigJam. Hold Alt to drag without snapping.
 - Auto-size: shapes grow wider as you type (then wrap and grow taller) and shrink back when text is removed. Resize a shape by hand to fix its width; it then only grows taller.
-- Physics (the graph button): connected shapes pull together and others push apart, like Obsidian's graph view; drag shapes around while it runs. Click the button again to stop and put every shape back where it was (one undo step brings the physics layout back).
+- Physics (the graph button): the board wobbles like Obsidian's graph view (connected shapes pull together, others push apart) and settles into the Tidy up layout; drag shapes around while it runs and they spring back to their tidy spots. Click the button again to stop and put every shape back where it was (one undo step brings the physics layout back).
 - Tidy up (the button beside Physics) rearranges the board into a layered flowchart (sections kept together and in order) and routes every connector around shapes and words, in separate lanes, with ports spread along each side.
 - Light and dark mode follow the system setting.
 
@@ -126,7 +126,7 @@ Press `?` in the app for the full shortcut list.
 | `src/bigexport.ts` | Full-detail PNG and PDF of large boards, drawn in tiles and stitched |
 | `src/layout.ts` | Layered flowchart layout: Tidy up, and boards written without positions |
 | `src/route.ts` | Routes connectors around shapes and words, in separate lanes |
-| `src/physics.ts` | Physics: the force layout (connected shapes pull together, others push apart) |
+| `src/physics.ts` | Physics: springs to the Tidy up layout plus a fading force layout (connected shapes pull together, others push apart) |
 | `src/crossing.ts` | Gives crossing connectors of the same color a color of their own |
 | `src/gapsnap.ts` | Equal-spacing snap while dragging shapes (FigJam-style gap matching) |
 | `src/mdformat.ts` | Flowboard Markdown: reading and writing boards as text |
