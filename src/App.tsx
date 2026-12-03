@@ -101,12 +101,20 @@ import {
   type View,
 } from './types'
 import { snapGaps, type GapMark } from './gapsnap'
+import { CtrlMenu, useCtrlHoldMenu, type CtrlChoice } from './ctrlmenu'
 import MARKDOWN_GUIDE from '../FLOWBOARD-MARKDOWN.md?raw'
 import './App.css'
 
 type Tool = 'select' | 'hand' | 'connector' | ShapeKind
 
 /** Where a dragged connector end would attach: a shape side, a link point inside it, or a spot inside an image. */
+/** Connectors pulled out of several shapes at once, waiting for a click on a target. */
+interface Pull {
+  ids: string[]
+  cur: Pt
+  target?: DropTarget
+}
+
 interface DropTarget {
   nodeId: string
   side?: Side
@@ -297,6 +305,13 @@ export default function App() {
   }, [])
   const dragRef = useRef<Drag | null>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
+  // Hold-Ctrl "Connect to…": connectors follow the pointer from every source until a click.
+  const pullRef = useRef<Pull | null>(null)
+  const [pull, setPullState] = useState<Pull | null>(null)
+  const setPull = useCallback((p: Pull | null) => {
+    pullRef.current = p
+    setPullState(p)
+  }, [])
   const [physics, setPhysics] = useState(false)
   const physicsRef = useRef(false)
   const simRef = useRef(newSim())
@@ -899,6 +914,77 @@ export default function App() {
     },
     [commit, docRef, setEditing, setSelection],
   )
+
+  // ---------- hold-Ctrl connect menu ----------
+
+  /** The selected shapes (not connectors) that new connectors leave from. */
+  const pullSources = () => {
+    const ids = new Set(selectionRef.current)
+    return docRef.current.nodes.filter((n) => ids.has(n.id))
+  }
+
+  /** Hold-Ctrl → up: a new shape at the pointer, connected from every selected shape. */
+  const connectToNewShape = (p: Pt) => {
+    const srcs = pullSources()
+    if (!srcs.length) return
+    // Same look as dragging a connector out into empty space: copy the first real shape.
+    const model = srcs.find((n) => n.kind !== 'text' && n.kind !== 'image' && n.kind !== 'section')
+    const kind: ShapeKind = model ? (model.kind as ShapeKind) : 'rect'
+    const w = model ? model.w : DEFAULT_SIZE.rect.w
+    const h = model ? model.h : DEFAULT_SIZE.rect.h
+    const node = makeNode(kind, p.x - w / 2, p.y - h / 2, w, h, model ? { color: model.color, fontSize: model.fontSize } : {})
+    const edges = srcs.map((n) => makeEdge({ nodeId: n.id, x: 0, y: 0 }, { nodeId: node.id, x: 0, y: 0 }))
+    commit((doc) => ({ nodes: [...doc.nodes, node], edges: [...doc.edges, ...edges] }))
+    setTool('select')
+    setSelection([node.id])
+    setEditing({ kind: 'node', id: node.id, text: '' })
+  }
+
+  /** Hold-Ctrl → down: connectors follow the pointer until a click on a shape. */
+  const startPull = (p: Pt) => {
+    const ids = pullSources().map((n) => n.id)
+    if (!ids.length) return
+    setPull({ ids, cur: p, target: pullTarget(p) })
+  }
+
+  const pullTarget = (p: Pt): DropTarget | undefined => {
+    const n = hitNode(p, 6 / viewRef.current.zoom)
+    return n ? dropAt(n, p) : undefined
+  }
+
+  /** A click while pulling: connect every source to the shape under it, or cancel on empty canvas. */
+  const finishPull = (p: Pt) => {
+    const pl = pullRef.current
+    setPull(null)
+    if (!pl) return
+    const target = pullTarget(p)
+    if (!target) return flash('Connectors cancelled. Click a shape to connect to it.')
+    const d = docRef.current
+    const present = new Set(d.nodes.map((n) => n.id))
+    // Skip the target itself and pairs that are already connected that way.
+    const already = new Set(d.edges.map((x) => `${x.from.nodeId}>${x.to.nodeId}`))
+    const ids = pl.ids.filter((id) => present.has(id) && id !== target.nodeId && !already.has(`${id}>${target.nodeId}`))
+    if (!ids.length) return flash('Those shapes are already connected to it.')
+    const edges = ids.map((id) => makeEdge({ nodeId: id, x: 0, y: 0 }, { ...target, x: p.x, y: p.y }))
+    commit((doc) => ({ ...doc, edges: [...doc.edges, ...edges] }))
+    setSelection(edges.map((x) => x.id))
+  }
+
+  const ctrlMenu = useCtrlHoldMenu({
+    canOpen: (at) => {
+      if (dragRef.current || editingRef.current || pullRef.current) return false
+      if (tool !== 'select' && tool !== 'connector') return false
+      if (!pullSources().length) return false
+      // Only over the board, not over the toolbar or a panel.
+      const el = document.elementFromPoint(at.x, at.y)
+      return !!el && !!svgRef.current?.contains(el)
+    },
+    onPick: (choice: CtrlChoice, at) => {
+      const p = toWorld(at.x, at.y)
+      if (choice === 'up') connectToNewShape(p)
+      else startPull(p)
+    },
+  })
 
   /** Put a new shape on a connector's loose end and attach the end to it. */
   const shapeAtEnd = useCallback(
@@ -1601,6 +1687,10 @@ export default function App() {
       return openSearch()
     }
     if (target.closest('input, textarea, select')) return
+    if (pullRef.current && e.key === 'Escape') {
+      e.preventDefault()
+      return setPull(null)
+    }
     const mod = e.metaKey || e.ctrlKey
     const k = e.key.toLowerCase()
     if (e.key === ' ') {
@@ -1941,6 +2031,14 @@ export default function App() {
     setPopover((p) => (p === 'help' ? p : null))
     setShapeTray(false)
     const p = toWorld(e.clientX, e.clientY)
+    // Pulling connectors (hold Ctrl → Connect to…): a click picks the shape to connect to.
+    // Middle-drag or Space-drag still pans; a right click cancels.
+    if (pullRef.current && e.button !== 1 && !spaceRef.current) {
+      e.preventDefault()
+      if (e.button === 0) finishPull(p)
+      else setPull(null)
+      return
+    }
     const svg = svgRef.current!
     svg.setPointerCapture(e.pointerId)
     // Holding a finger still opens the long-press menu.
@@ -2081,6 +2179,10 @@ export default function App() {
     const p = toWorld(e.clientX, e.clientY)
     lastPointer.current = p
     const zoom = viewRef.current.zoom
+    if (pullRef.current && !d) {
+      setPull({ ...pullRef.current, cur: p, target: pullTarget(p) })
+      return
+    }
     if (!d) {
       if (tool === 'select') {
         const n = hitNode(p, 26 / zoom)
@@ -2578,7 +2680,12 @@ export default function App() {
           drag.target ? { ...drag.target, x: 0, y: 0 } : { x: drag.cur.x, y: drag.cur.y },
         )
       : null
-  const dropTarget = drag?.kind === 'connect' || drag?.kind === 'edgeEnd' ? drag.target : undefined
+  const pullEdges: EdgeEl[] = pull
+    ? pull.ids
+        .filter((id) => id !== pull.target?.nodeId && nodeMap.has(id))
+        .map((id) => makeEdge({ nodeId: id, x: 0, y: 0 }, pull.target ? { ...pull.target, x: pull.cur.x, y: pull.cur.y } : { x: pull.cur.x, y: pull.cur.y }))
+    : []
+  const dropTarget = drag?.kind === 'connect' || drag?.kind === 'edgeEnd' ? drag.target : pull?.target
   const dropNode = dropTarget ? nodeMap.get(dropTarget.nodeId) : undefined
 
   const selBox = useMemo(() => {
@@ -2628,7 +2735,9 @@ export default function App() {
   )
 
   const cursor =
-    drag?.kind === 'pan'
+    pull && !drag
+      ? 'crosshair'
+      : drag?.kind === 'pan'
       ? 'grabbing'
       : tool === 'hand' || spaceDown
         ? 'grab'
@@ -2934,6 +3043,9 @@ export default function App() {
               </g>
             )}
             {previewEdge && <EdgeView e={previewEdge} nodes={nodeMap} />}
+            {pullEdges.map((x) => (
+              <EdgeView key={x.from.nodeId} e={x} nodes={nodeMap} />
+            ))}
             {drag?.kind === 'marquee' && (() => {
               const r = rectFromPoints(drag.start, drag.cur)
               return <rect className="marquee" x={r.x} y={r.y} width={r.w} height={r.h} strokeWidth={px(1)} />
@@ -3761,6 +3873,12 @@ export default function App() {
         </svg>
       )}
       {toast && <div className="chrome toast" role="status">{toast}</div>}
+      {ctrlMenu.menu && <CtrlMenu menu={ctrlMenu.menu} count={selNodes.length} onPick={ctrlMenu.pick} />}
+      {pull && (
+        <div className="chrome toast pull-hint" role="status">
+          Click a shape to connect {pull.ids.length > 1 ? `all ${pull.ids.length}` : 'it'} · Esc cancels
+        </div>
+      )}
     </div>
   )
 }
@@ -3863,6 +3981,10 @@ const SHORTCUTS: [string, string][] = [
   ['Alt + drag', 'Duplicate while moving'],
   ['Shift + click', 'Edit a shape\'s text (or a connector\'s label) straight away'],
   [`${MOD} + click`, 'Add to or remove from the selection'],
+  [
+    'Hold Ctrl',
+    'With shapes selected: a menu at the pointer. Move up and let go for a new connected shape; down to pull connectors, then click a shape to connect them all',
+  ],
   ['Shift + drag', 'Lock axis, or keep proportions when resizing'],
   [`${MOD} + Z / ${MOD} + Shift + Z`, 'Undo / redo'],
   [`${MOD} + C / X / V / D`, 'Copy, cut, paste, duplicate'],
