@@ -1,4 +1,4 @@
-import { edgePolyline, parallelogramSkew } from './geometry'
+import { edgePolyline, laneKey, parallelogramSkew } from './geometry'
 import { outlineOf, strokeOf } from './render'
 import type { Doc, NodeEl, Pt } from './types'
 
@@ -118,6 +118,62 @@ export function crossingColors(doc: Doc, nodes: Map<string, NodeEl>): Map<string
     const taken = new Set([...outlineColors[i], ...neighbours[i].filter((j) => j < i).map((j) => shown[j] ?? edges[j].base)])
     const pick = [E.base, ...HUES].find((c) => !taken.has(c)) ?? E.base
     shown[i] = pick
+    if (pick !== E.base) out.set(E.e.id, pick)
+  })
+  return out
+}
+
+
+
+/** Connectors with different labels that run right beside each other (side by
+ *  side in lanes, or along the same stretch) get different colors, like lines
+ *  on a transit map. Same-label connectors may share a color. */
+/** Lines this close side by side (center to center) count as running beside each other. */
+const NEAR = 12
+
+export function laneColors(doc: Doc, nodes: Map<string, NodeEl>): Map<string, string> {
+  const edges = doc.edges
+    .filter((e) => e.route !== 'curved')
+    .map((e) => {
+      const pts = edgePolyline(e, nodes)
+      const segs = segments(pts).filter(([a, b]) => a.x === b.x || a.y === b.y || Math.abs(a.x - b.x) < 0.5 || Math.abs(a.y - b.y) < 0.5)
+      return { e, key: laneKey(e), segs, box: bbox(pts), base: strokeOf(e.color) }
+    })
+  const near = ([a, b]: Seg, [c, d]: Seg) => {
+    const flat = Math.abs(a.y - b.y) < 0.5
+    if (flat !== Math.abs(c.y - d.y) < 0.5) return false
+    const gap = flat ? Math.abs(a.y - c.y) : Math.abs(a.x - c.x)
+    if (gap > NEAR) return false
+    const [lo1, hi1] = flat ? [Math.min(a.x, b.x), Math.max(a.x, b.x)] : [Math.min(a.y, b.y), Math.max(a.y, b.y)]
+    const [lo2, hi2] = flat ? [Math.min(c.x, d.x), Math.max(c.x, d.x)] : [Math.min(c.y, d.y), Math.max(c.y, d.y)]
+    return Math.min(hi1, hi2) - Math.max(lo1, lo2) > 4
+  }
+  const pad = NEAR
+  const neighbours = edges.map(() => [] as number[])
+  for (let i = 0; i < edges.length; i++) {
+    for (let j = i + 1; j < edges.length; j++) {
+      const A = edges[i]
+      const B = edges[j]
+      if (A.key === B.key) continue
+      if (A.box.x2 + pad < B.box.x1 || B.box.x2 + pad < A.box.x1 || A.box.y2 + pad < B.box.y1 || B.box.y2 + pad < A.box.y1) continue
+      if (A.segs.some((s) => B.segs.some((t) => near(s, t)))) {
+        neighbours[i].push(j)
+        neighbours[j].push(i)
+      }
+    }
+  }
+  // Greedy, in board order; connectors with the same label beside the same
+  // neighbour take the same color, so a lane stays one color.
+  const shown: string[] = edges.map((E) => E.base)
+  const byKey = new Map<string, string>()
+  const out = new Map<string, string>()
+  edges.forEach((E, i) => {
+    if (!neighbours[i].length) return
+    const taken = new Set(neighbours[i].filter((j) => j < i).map((j) => shown[j]))
+    const same = byKey.get(`${E.key}|${E.base}`)
+    const pick = (same && !taken.has(same) ? same : undefined) ?? [E.base, ...HUES].find((c) => !taken.has(c)) ?? E.base
+    shown[i] = pick
+    byKey.set(`${E.key}|${E.base}`, pick)
     if (pick !== E.base) out.set(E.e.id, pick)
   })
   return out

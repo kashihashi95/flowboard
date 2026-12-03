@@ -586,6 +586,8 @@ export function parseFlowboardMarkdown(text: string): ParseResult | null {
         label: label.replace(/<br\s*\/?>/gi, '\n').replace(/\\(.)/g, '$1').trim(),
         ...(points?.length && route === 'elbow' ? { points } : {}),
         ...(Number.isFinite(labelAt) ? { labelAt: Math.min(Math.max(labelAt, 0), 1) } : {}),
+        ...(attrs.merge && attrs.merge !== 'true' ? { merge: attrs.merge } : {}),
+        ...(attrs.unmerged === 'true' && !attrs.merge ? { unmerged: true } : {}),
       }),
     )
   }
@@ -629,6 +631,8 @@ export function parseFlowboardMarkdown(text: string): ParseResult | null {
       return { ...n, w: Math.max(x2 - n.x, 120), h: Math.max(y2 - n.y, 80) }
     }),
   }
+  // Remember which section each shape was written under.
+  doc = { ...doc, nodes: doc.nodes.map((n) => (parent.has(n.id) ? { ...n, section: parent.get(n.id) } : n)) }
   return { doc, title, warnings }
 }
 
@@ -776,6 +780,8 @@ export function writeFlowboardMarkdown(doc: Doc, title: string, preface: string[
       if (e.color !== 'ink') a.push(`color=${e.color}`)
       if (e.width !== 2) a.push(`width=${e.width}`)
       if (e.labelAt !== undefined && e.label.trim()) a.push(`label-at=${Math.round(e.labelAt * 1000) / 10}%`)
+      if (e.merge) a.push(`merge=${e.merge}`)
+      else if (e.unmerged) a.push('unmerged')
       if (e.route === 'elbow' && e.points?.length) a.push(`points=${e.points.map((q) => `${r1(q.x)},${r1(q.y)}`).join(';')}`)
       const label = e.label.trim() ? ` : ${e.label.trim().replace(/\n/g, '<br>').replace(/([{}])/g, '\\$1')}` : ''
       lines.push(`- ${end(e.from)} ${token} ${end(e.to)}${label}${a.length ? ` {${a.join(' ')}}` : ''}`)

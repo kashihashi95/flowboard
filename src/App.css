@@ -53,6 +53,10 @@
 .overlay .resize-w {
   cursor: ew-resize;
 }
+.overlay .resize-n,
+.overlay .resize-s {
+  cursor: ns-resize;
+}
 .overlay .end-handle {
   cursor: move;
 }
@@ -1866,4 +1870,9 @@ button.cloudbtn:hover:not(:disabled) {
   .sync-chip {
     padding: 0 7px;
   }
+}
+
+/* Connector labels slide along their line. */
+.canvas [data-label] {
+  cursor: grab;
 }
