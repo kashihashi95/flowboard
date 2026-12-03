@@ -40,6 +40,8 @@ export function WorkspacePanel({
   current,
   onChoose,
   onAllow,
+  local,
+  onOpenDialog,
   onOpen,
   onSave,
   onSaveAs,
@@ -60,6 +62,9 @@ export function WorkspacePanel({
   current: string | null
   onChoose: () => void
   onAllow: () => void
+  /** Opened from the computer (file://), where Chrome can't give the folder back. */
+  local: boolean
+  onOpenDialog: () => void
   onOpen: (f: WorkspaceFile) => void
   onSave: () => void
   onSaveAs: () => void
@@ -164,6 +169,27 @@ export function WorkspacePanel({
         Open local folder…
       </button>
       <p className="ws-fine">A folder on this computer (Chrome or Edge).</p>
+    </>
+  ) : !access && local ? (
+    <>
+      <p className="muted">
+        Chrome can't give a page opened from your computer access to <strong>{folder}</strong> again. Save and Open use your computer's own dialogs instead: after you save once, {mod}+S keeps saving to that file. Or use the{' '}
+        <a href="https://kashihashi95.github.io/flowboard/" target="_blank" rel="noreferrer">
+          live site
+        </a>
+        , which can keep the folder.
+      </p>
+      <div className="ws-actions">
+        <button className="primary" onClick={onSave}>
+          {current ? `Save to ${current}` : 'Save…'}
+        </button>
+        <button className="textbtn" onClick={onOpenDialog}>
+          Open…
+        </button>
+        <button className="textbtn" onClick={onChoose}>
+          Choose folder again…
+        </button>
+      </div>
     </>
   ) : !access ? (
     <>

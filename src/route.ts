@@ -171,8 +171,9 @@ export function routeEdges(doc: Doc, flow: Flow): Doc {
       sa = c(B) >= c(A) ? plus : minus
       sb = c(B) >= c(A) ? minus : plus
     }
-    const textA = rev ? e.to.textId : e.from.textId
-    const textB = rev ? e.from.textId : e.to.textId
+    // Ends on highlighted words or a spot inside an image find their own way out.
+    const textA = rev ? e.to.textId || e.to.spot : e.from.textId || e.from.spot
+    const textB = rev ? e.from.textId || e.from.spot : e.to.textId || e.to.spot
     const pa = textA ? undefined : sa
     const pb = textB ? undefined : sb
     // A side already pinned (written in a file) stays.

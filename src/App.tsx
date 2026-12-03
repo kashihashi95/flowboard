@@ -13,7 +13,7 @@ import { newSim, reheat, step as physicsStep } from './physics'
 import { tidyUp } from './layout'
 import { buildIndex, groupHits, hitFocus, hitRects, search, snippet, uniteRects, type Hit } from './search'
 import { crossingColors } from './crossing'
-import { exists, fileIn, forgetRecent, hasAccess, listBoards, pickWorkspace, recentWorkspaces, requestAccess, savedWorkspace, useWorkspace as makeCurrentWorkspace, workspaceSupported, writeFile, type WorkspaceFile } from './workspace'
+import { canWrite, exists, fileIn, forgetRecent, hasAccess, isLocalPage, listBoards, pickOpenFile, pickSaveFile, pickWorkspace, recentWorkspaces, requestAccess, savedWorkspace, useWorkspace as makeCurrentWorkspace, workspaceSupported, writeFile, type WorkspaceFile } from './workspace'
 import { WorkspacePanel } from './WorkspacePanel'
 import { useCloud, type Cloud } from './cloud/useCloud'
 import { signInPossible } from './cloud/oauth'
@@ -42,11 +42,12 @@ import {
   sectionTitleRect,
   SECTION_TITLE_SIZE,
   SIDES,
+  spotPoint,
   unionRects,
   type LinkRect,
 } from './geometry'
 import { Icons, ShapeIcon } from './icons'
-import { EdgeView, HeadIcon, LABEL_FONT, ShapeView, strokeOf, SvgDefs } from './render'
+import { EdgeView, GapMarker, HeadIcon, LABEL_FONT, ShapeView, strokeOf, SvgDefs } from './render'
 import { alignAll, allRuns, autoSize, listAll, fitToText, htmlToParagraphs, linkRects, paragraphsOf, styleAllRuns, withParagraphs } from './richtext'
 import { AlignIcon, FloatingBar, FontSizeInput, ListIcon, RichEditor, RichToolbar } from './TextEditing'
 import {
@@ -91,18 +92,21 @@ import {
   type Side,
   type View,
 } from './types'
+import { snapGaps, type GapMark } from './gapsnap'
 import MARKDOWN_GUIDE from '../FLOWBOARD-MARKDOWN.md?raw'
 import './App.css'
 
 type Tool = 'select' | 'hand' | 'connector' | ShapeKind
 
-/** Where a dragged connector end would attach: a shape side, or a link point inside it. */
+/** Where a dragged connector end would attach: a shape side, a link point inside it, or a spot inside an image. */
 interface DropTarget {
   nodeId: string
   side?: Side
   /** Where along the side, 0–1, when not at its middle. */
   at?: number
   textId?: string
+  /** A spot inside an image, 0–1 across and down. */
+  spot?: Pt
 }
 
 interface Guide {
@@ -114,7 +118,7 @@ interface Guide {
 
 type Drag =
   | { kind: 'pan'; sx: number; sy: number; view: View }
-  | { kind: 'move'; start: Pt; before: Doc; base: Doc; ids: Set<string>; moved: boolean; narrowTo?: string; editId?: string; guides: Guide[] }
+  | { kind: 'move'; start: Pt; before: Doc; base: Doc; ids: Set<string>; moved: boolean; narrowTo?: string; editId?: string; guides: Guide[]; gaps?: GapMark[] }
   | { kind: 'resize'; id: string; dir: string; start: Pt; before: Doc; rect: Rect }
   | { kind: 'marquee'; start: Pt; cur: Pt; base: string[] }
   | { kind: 'create'; shape: ShapeKind; start: Pt; cur: Pt }
@@ -684,11 +688,17 @@ export default function App() {
     const textId = linkAt(n, p, 8 / viewRef.current.zoom)
     if (textId) return { nodeId: n.id, textId }
     // The four middle anchors pull hardest; elsewhere on the outline the end
-    // stays where it's dropped; deeper inside, the best side is picked.
+    // stays where it's dropped; deeper inside, an image pins the spot and other
+    // shapes pick the best side.
     const side = snapSide(n, p)
     if (side) return { nodeId: n.id, side }
     const near = nearestOnOutline(n, p)
     if (near.d < 14 / viewRef.current.zoom) return { nodeId: n.id, side: near.side, at: Math.round(near.at * 1000) / 1000 }
+    // Inside an image: pin to that spot, so the end stays on it when the image moves or resizes.
+    if (n.kind === 'image' && contains(n, p) && n.w > 0 && n.h > 0) {
+      const f = (v: number) => Math.round(Math.min(Math.max(v, 0), 1) * 1000) / 1000
+      return { nodeId: n.id, spot: { x: f((p.x - n.x) / n.w), y: f((p.y - n.y) / n.h) } }
+    }
     return { nodeId: n.id }
   }
 
@@ -886,7 +896,7 @@ export default function App() {
   const [wsAccess, setWsAccess] = useState(false)
   const [wsFiles, setWsFiles] = useState<WorkspaceFile[] | null>(null)
   /** The workspace file the board was opened from or last saved to. */
-  const [currentFile, setCurrentFile] = useState<{ handle: FileSystemFileHandle; path: string } | null>(null)
+  const [currentFile, setCurrentFile] = useState<{ handle: FileSystemFileHandle; path: string; picked?: boolean } | null>(null)
   /** Cloud storage (set up below, once the board can be written as text). */
   const cloudRef = useRef<Cloud | null>(null)
 
@@ -1002,7 +1012,7 @@ export default function App() {
   )
 
   const openFile = useCallback(
-    async (file: File, source?: { handle: FileSystemFileHandle; path: string }, fromCloud = false): Promise<boolean> => {
+    async (file: File, source?: { handle: FileSystemFileHandle; path: string; picked?: boolean }, fromCloud = false): Promise<boolean> => {
       try {
         const text = await file.text()
         let d: Doc
@@ -1199,6 +1209,9 @@ export default function App() {
 
   const allowWorkspace = useCallback(async () => {
     if (!wsDir) return false
+    // Opened from the computer: Chrome never shows the prompt that would ask again,
+    // so don't wait on it (saving and opening use the system dialogs instead).
+    if (isLocalPage()) return false
     flash(`Asking your browser to let Flowboard use ${wsDir.name}. Look for the prompt near the address bar.`)
     const ok = await requestAccess(wsDir).catch(() => false)
     if (!ok) flash(`Flowboard wasn't allowed to use ${wsDir.name}.`)
@@ -1218,18 +1231,56 @@ export default function App() {
   )
 
   const saveTo = useCallback(
-    async (target: { handle: FileSystemFileHandle; path: string }) => {
+    async (target: { handle: FileSystemFileHandle; path: string; picked?: boolean }): Promise<boolean> => {
       try {
         await writeFile(target.handle, boardText(target.path))
         setCurrentFile(target)
         save({ doc: docRef.current, view: viewRef.current, title })
-        flash(`Saved to ${wsDir?.name ?? ''}/${target.path}`)
-        if (wsDir) refreshFiles(wsDir)
+        // A file picked in the Save or Open dialog may be anywhere, not in the workspace.
+        flash(wsAccess && wsDir && !target.picked ? `Saved to ${wsDir.name}/${target.path}` : `Saved ${target.path}`)
+        if (wsDir && wsAccess) refreshFiles(wsDir)
+        return true
       } catch {
-        flash(`Couldn't save ${target.path}. Check the folder still exists and Flowboard may use it.`)
+        if (!isLocalPage()) flash(`Couldn't save ${target.path}. Check the folder still exists and Flowboard may use it.`)
+        return false
       }
     },
-    [boardText, docRef, flash, refreshFiles, title, wsDir],
+    [boardText, docRef, flash, refreshFiles, title, wsAccess, wsDir],
+  )
+
+  /** Save through the system Save dialog (a page opened from the computer can't reuse the folder). */
+  const saveByDialog = useCallback(
+    async (name: string) => {
+      try {
+        const handle = await pickSaveFile(name, currentFile?.handle ?? wsDir ?? undefined)
+        if (handle && !(await saveTo({ handle, path: handle.name, picked: true }))) flash(`Couldn't save ${handle.name}.`)
+      } catch {
+        flash('This browser has no Save dialog for pages. Use Menu → Export board instead.')
+      }
+    },
+    [currentFile, flash, saveTo, wsDir],
+  )
+
+  /** Open a chart through the system Open dialog; Ctrl+S then saves back to it. */
+  const openByDialog = useCallback(async () => {
+    setPopover(null)
+    try {
+      const handle = await pickOpenFile(currentFile?.handle ?? wsDir ?? undefined)
+      if (handle) await openFile(await handle.getFile(), { handle, path: handle.name, picked: true })
+    } catch {
+      flash('Couldn\u2019t open that file.')
+    }
+  }, [currentFile, flash, openFile, wsDir])
+
+  /** On a page opened from the computer without folder access: the open file if
+   *  Flowboard may still write it, else the Save dialog. */
+  const saveLocal = useCallback(
+    async (ask: boolean, suggested?: string) => {
+      const name = suggested ?? currentFile?.path.split('/').pop() ?? `${safeName(title)}.md`
+      if (!ask && currentFile && (await canWrite(currentFile.handle)) && (await saveTo(currentFile))) return
+      await saveByDialog(name)
+    },
+    [currentFile, saveByDialog, saveTo, title],
   )
 
   const saveAs = useCallback(async () => {
@@ -1241,14 +1292,16 @@ export default function App() {
       return void cloud.saveAs(typed.trim())
     }
     if (!wsDir) return setPopover('workspace')
+    if (!wsAccess && isLocalPage()) return saveLocal(true)
     if (!wsAccess && !(await allowWorkspace())) return
     const typed = window.prompt('Save as (in your workspace folder):', currentFile?.path.split('/').pop() ?? `${safeName(title)}.md`)
     if (!typed?.trim()) return
     const name = /\.(md|markdown|json)$/i.test(typed.trim()) ? typed.trim() : `${typed.trim()}.md`
     if (/[\\/]/.test(name)) return flash('Use a plain file name; it is saved in the workspace folder.')
     if (name !== currentFile?.path && (await exists(wsDir, name)) && !window.confirm(`${name} already exists. Replace it?`)) return
-    await saveTo({ handle: await fileIn(wsDir, name), path: name })
-  }, [allowWorkspace, currentFile, flash, saveTo, title, wsAccess, wsDir])
+    const ok = await fileIn(wsDir, name).then((handle) => saveTo({ handle, path: name }), () => false)
+    if (!ok && isLocalPage()) await saveLocal(true, name)
+  }, [allowWorkspace, currentFile, flash, saveLocal, saveTo, title, wsAccess, wsDir])
 
   /** Ctrl+S with a workspace: back to the open file, or a new one named after the board. */
   const saveWorkspace = useCallback(async () => {
@@ -1257,15 +1310,22 @@ export default function App() {
       return true
     }
     if (!wsDir) return false
+    if (!wsAccess && isLocalPage()) {
+      await saveLocal(false)
+      return true
+    }
     if (!wsAccess && !(await allowWorkspace())) return true
-    if (currentFile) await saveTo(currentFile)
+    let ok: boolean
+    if (currentFile) ok = await saveTo(currentFile)
     else {
       const name = `${safeName(title)}.md`
       if ((await exists(wsDir, name)) && !window.confirm(`${name} already exists in your workspace. Replace it?`)) return true
-      await saveTo({ handle: await fileIn(wsDir, name), path: name })
+      ok = await fileIn(wsDir, name).then((handle) => saveTo({ handle, path: name }), () => false)
     }
+    // Opened from the computer, folder picked but Chrome refused writing to it: use the Save dialog.
+    if (!ok && isLocalPage()) await saveLocal(true)
     return true
-  }, [allowWorkspace, currentFile, saveTo, title, wsAccess, wsDir])
+  }, [allowWorkspace, currentFile, saveLocal, saveTo, title, wsAccess, wsDir])
 
   /** Put an exported file in the workspace folder; false when there isn't one to use. */
   const exportToWorkspace = useCallback(
@@ -1548,8 +1608,6 @@ export default function App() {
     if (e.key === '[') return reorder(false)
     if (e.key === 'I' && e.shiftKey) return imageInputRef.current?.click()
     if (e.key === 'S' && e.shiftKey) return setTool('section')
-    if (e.key === 'P' && e.shiftKey) return togglePhysics()
-    if (e.key === 'T' && e.shiftKey) return tidy()
     if (e.key === 'J' && e.shiftKey) return jumpToOtherEnd()
     if (e.key === 'D' && e.shiftKey) return setShowDiff((v) => !v)
     if (e.key === 'F' && e.shiftKey) return toggleFlow()
@@ -1593,19 +1651,43 @@ export default function App() {
   // ---------- physics ----------
 
   const physicsBefore = useRef<Doc | null>(null)
-  const togglePhysics = useCallback(() => {
-    const on = !physicsRef.current
-    physicsRef.current = on
-    setPhysics(on)
-    if (on) {
-      simRef.current = newSim()
-      physicsBefore.current = docRef.current
-    } else if (physicsBefore.current) {
-      // The whole physics session becomes one undo step.
-      record(physicsBefore.current)
+  // Where every shape stood when physics was turned on, so turning it off can put them back.
+  const physicsStart = useRef<Map<string, { x: number; y: number }> | null>(null)
+  const startPhysics = useCallback(() => {
+    physicsRef.current = true
+    setPhysics(true)
+    simRef.current = newSim()
+    physicsBefore.current = docRef.current
+    physicsStart.current = new Map(docRef.current.nodes.map((n) => [n.id, { x: n.x, y: n.y }]))
+  }, [docRef])
+  // Stops the simulation. With revert, every shape goes back to where it was when physics
+  // started (including shapes dragged meanwhile), as one undo step.
+  const stopPhysics = useCallback(
+    (revert: boolean) => {
+      physicsRef.current = false
+      setPhysics(false)
+      const start = physicsStart.current
+      physicsStart.current = null
+      if (physicsBefore.current) record(physicsBefore.current)
       physicsBefore.current = null
-    }
-  }, [docRef, record])
+      if (!revert || !start) return
+      commit((d) => {
+        let changed = false
+        const nodes = d.nodes.map((n) => {
+          const s = start.get(n.id)
+          if (!s || (s.x === n.x && s.y === n.y)) return n
+          changed = true
+          return { ...n, x: s.x, y: s.y }
+        })
+        return changed ? { ...d, nodes } : d
+      })
+    },
+    [commit, record],
+  )
+  const togglePhysics = useCallback(() => {
+    if (physicsRef.current) stopPhysics(true)
+    else startPhysics()
+  }, [startPhysics, stopPhysics])
 
   useEffect(() => {
     if (!physics) return
@@ -1636,11 +1718,11 @@ export default function App() {
   }, [doc.nodes.length, doc.edges.length])
 
   const tidy = useCallback(() => {
-    if (physicsRef.current) togglePhysics()
+    if (physicsRef.current) stopPhysics(false)
     const next = tidyUp(docRef.current)
     commit(() => next)
     requestAnimationFrame(() => fitView(next))
-  }, [commit, docRef, fitView, togglePhysics])
+  }, [commit, docRef, fitView, stopPhysics])
 
   const beginDrag = (d: Drag) => {
     dragRef.current = d
@@ -1859,20 +1941,34 @@ export default function App() {
         }
         const movingNodes = d.base.nodes.filter((n) => d.ids.has(n.id))
         let guides: Guide[] = []
+        let gaps: GapMark[] = []
         const box = unionRects(movingNodes)
         if (box && !e.altKey) {
           // Straightening a connector wins over lining up with other shapes.
           const c = snapConnectors(d.base, d.ids, dx, dy, 10 / zoom)
           const others = d.base.nodes.filter((n) => !d.ids.has(n.id))
-          const s = snapMove({ ...box, x: box.x + dx, y: box.y + dy }, others, 6 / zoom)
-          const sx = c.cx ?? s.dx
-          const sy = c.cy ?? s.dy
+          const raw = { ...box, x: box.x + dx, y: box.y + dy }
+          const s = snapMove(raw, others, 6 / zoom)
+          // Equal spacing (FigJam-style) against shapes on screen; sections don't count.
+          const sr = svgRef.current!.getBoundingClientRect()
+          const v = viewRef.current
+          const viewBox = { x: -v.x / v.zoom, y: -v.y / v.zoom, w: sr.width / v.zoom, h: sr.height / v.zoom }
+          const spaced = others.filter((n) => n.kind !== 'section')
+          const gs = snapGaps(raw, spaced, viewBox, 6 / zoom)
+          // The closer of lining up and equal spacing wins on each axis.
+          const gapX = gs.dx !== undefined && (!s.dx || Math.abs(gs.dx) < Math.abs(s.dx))
+          const gapY = gs.dy !== undefined && (!s.dy || Math.abs(gs.dy) < Math.abs(s.dy))
+          const sx = c.cx ?? (gapX ? gs.dx! : s.dx)
+          const sy = c.cy ?? (gapY ? gs.dy! : s.dy)
           dx += e.shiftKey && dx === 0 ? 0 : sx
           dy += e.shiftKey && dy === 0 ? 0 : sy
-          guides = [...c.guides, ...s.guides.filter((g) => (g.x1 === g.x2 ? c.cx === undefined : c.cy === undefined))]
+          const keep = (g: Guide) => (g.x1 === g.x2 ? c.cx === undefined && !gapX : c.cy === undefined && !gapY)
+          guides = [...c.guides, ...s.guides.filter(keep)]
+          // Markers wherever the final spot leaves equal gaps.
+          gaps = snapGaps({ ...box, x: box.x + dx, y: box.y + dy }, spaced, viewBox, 0).marks
         }
         live(() => translate(d.base, d.ids, dx, dy))
-        next = { ...d, moved: true, guides }
+        next = { ...d, moved: true, guides, gaps }
         break
       }
       case 'resize': {
@@ -2517,6 +2613,16 @@ export default function App() {
                   const a = anchor(dropNode, dropTarget.side, dropTarget.at)
                   return <circle cx={a.x} cy={a.y} r={px(5)} className="anchor on" strokeWidth={px(1.5)} />
                 })()}
+                {dropTarget?.spot && (() => {
+                  const q = spotPoint(dropNode, dropTarget.spot)
+                  return (
+                    <g>
+                      <line x1={q.x - px(9)} x2={q.x + px(9)} y1={q.y} y2={q.y} className="spot-cross" strokeWidth={px(1.5)} />
+                      <line x1={q.x} x2={q.x} y1={q.y - px(9)} y2={q.y + px(9)} className="spot-cross" strokeWidth={px(1.5)} />
+                      <circle cx={q.x} cy={q.y} r={px(5)} className="anchor on" strokeWidth={px(1.5)} />
+                    </g>
+                  )
+                })()}
                 {!dropTarget?.textId && SIDES.map((s) => {
                   const a = anchor(dropNode, s)
                   return (
@@ -2545,6 +2651,7 @@ export default function App() {
             })()}
             {drag?.kind === 'move' &&
               drag.guides.map((g, i) => <line key={i} className="guide" x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2} strokeWidth={px(1)} />)}
+            {drag?.kind === 'move' && drag.gaps?.map((m, i) => <GapMarker key={'gap' + i} m={m} zoom={zoom} />)}
           </g>
         </svg>
 
@@ -2953,7 +3060,7 @@ export default function App() {
         <span className="brand">Flowboard</span>
         <span className="slash">/</span>
         {currentFile && !cloud.current && (
-          <span className="filepath" title={`Saved in ${wsDir?.name ?? 'workspace'}/${currentFile.path}`}>
+          <span className="filepath" title={currentFile.picked ? `Saved as ${currentFile.path}` : `Saved in ${wsDir?.name ?? 'workspace'}/${currentFile.path}`}>
             {currentFile.path}
           </span>
         )}
@@ -3193,12 +3300,12 @@ export default function App() {
           className={`iconbtn${physics ? ' on' : ''}`}
           aria-label="Physics"
           aria-pressed={physics}
-          title={physics ? 'Physics on: shapes pull and push like a graph (Shift+P to stop)' : 'Physics: let shapes pull and push like a graph (Shift+P)'}
+          title={physics ? 'Physics on: click again to stop and put every shape back where it was' : 'Physics: let shapes pull and push like a graph'}
           onClick={togglePhysics}
         >
           <Icons.physics />
         </button>
-        <button className="iconbtn" aria-label="Tidy up" title="Tidy up: rearrange into a neat flowchart (Shift+T)" onClick={tidy}>
+        <button className="iconbtn" aria-label="Tidy up" title="Tidy up: rearrange into a neat flowchart" onClick={tidy}>
           <Icons.tidy />
         </button>
         <span className="sep" />
@@ -3282,6 +3389,8 @@ export default function App() {
           current={currentFile?.path ?? null}
           onChoose={chooseWorkspace}
           onAllow={allowWorkspace}
+          local={isLocalPage()}
+          onOpenDialog={() => void openByDialog()}
           onOpen={openFromWorkspace}
           onSave={() => void saveWorkspace()}
           onSaveAs={() => void saveAs()}
@@ -3435,8 +3544,6 @@ const SHORTCUTS: [string, string][] = [
   ['Double-click', 'Edit text, or add text on empty canvas'],
   ['Enter', 'Edit the selected shape or line label'],
   ['Drag a blue dot', 'Draw a connector; let go on empty canvas to add a new shape there'],
-  ['Shift+P', 'Physics on/off: connected shapes pull together, others push apart'],
-  ['Shift+T', 'Tidy up into a neat flowchart'],
   ['Shift+D', 'Diff view: highlight changes since the file was opened or saved'],
   ['Shift+F', 'Flow view: moving dots show which way each connector points'],
   ['Drag a connector handle', 'Slide one piece of an elbow connector'],

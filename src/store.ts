@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { insideRect } from './geometry'
+import { syncPins } from './pins'
 import { fitToText } from './richtext'
 import type { TrackPoint } from './tracks'
 import type { Doc, EdgeEl, NodeEl, ShapeKind, View } from './types'
@@ -25,24 +26,33 @@ export function useHistory(initial: Doc) {
 
   const record = useCallback((before: Doc) => {
     if (before === docRef.current) return
+    // A drag just ended: shapes dropped onto an image pin to it, ones moved off it unpin.
+    const pinned = syncPins(before, docRef.current, true)
+    if (pinned !== docRef.current) set(pinned)
     past.current.push(before)
     if (past.current.length > HISTORY_LIMIT) past.current.shift()
     future.current = []
     force((x) => x + 1)
-  }, [])
+  }, [set])
 
   const commit = useCallback(
     (fn: (d: Doc) => Doc) => {
       const before = docRef.current
       const next = fn(before)
       if (next === before) return
-      set(next)
+      set(syncPins(before, next, false))
       record(before)
     },
     [set, record],
   )
 
-  const live = useCallback((fn: (d: Doc) => Doc) => set(fn(docRef.current)), [set])
+  const live = useCallback(
+    (fn: (d: Doc) => Doc) => {
+      const before = docRef.current
+      set(syncPins(before, fn(before), false))
+    },
+    [set],
+  )
 
   const undo = useCallback(() => {
     const prev = past.current.pop()
@@ -129,12 +139,15 @@ export function makeEdge(from: EdgeEl['from'], to: EdgeEl['to'], extra: Partial<
   }
 }
 
-/** `ids` plus every shape sitting fully inside a selected section, since a
- *  section carries its contents when moved, copied or exported. */
+/** `ids` plus every shape sitting fully inside a selected section (or pinned
+ *  onto a selected image), since those carry their contents when moved, copied
+ *  or exported. */
 export function withSectionContents(doc: Doc, ids: Set<string>): Set<string> {
   const out = new Set(ids)
   const sections = doc.nodes.filter((n) => n.kind === 'section' && ids.has(n.id))
   for (const s of sections) for (const n of doc.nodes) if (n.id !== s.id && insideRect(s, n)) out.add(n.id)
+  // Shapes pinned onto a selected image go with it too.
+  for (const n of doc.nodes) if (n.on && out.has(n.on.id)) out.add(n.id)
   return out
 }
 
@@ -173,10 +186,12 @@ export function extract(doc: Doc, ids: Set<string>): Doc {
 /** Fresh ids and an offset, ready to paste. */
 export function cloneDoc(part: Doc, dx: number, dy: number): Doc {
   const map = new Map<string, string>()
+  for (const n of part.nodes) map.set(n.id, uid())
   const nodes = part.nodes.map((n) => {
-    const id = uid()
-    map.set(n.id, id)
-    return { ...n, id, x: n.x + dx, y: n.y + dy }
+    const { on, ...rest } = n
+    const img = on && map.get(on.id)
+    // A pinned shape copied with its image stays pinned to the copy.
+    return { ...rest, id: map.get(n.id)!, x: n.x + dx, y: n.y + dy, ...(on && img ? { on: { ...on, id: img } } : {}) }
   })
   const moveEnd = (end: EdgeEl['from']) =>
     end.nodeId ? { ...end, nodeId: map.get(end.nodeId) ?? end.nodeId } : { x: end.x + dx, y: end.y + dy }

@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import type { GapMark } from './gapsnap'
 import { edgeGeometry, headShape, lineHeight, measure, parallelogramSkew, SECTION_TITLE_SIZE, sectionTitleRect } from './geometry'
 import { linkRects, nodeLines, textOrigin } from './richtext'
 import { FONT, INK, PALETTE, type ArrowHead, type ColorKey, type EdgeEl, type NodeEl, type Pt } from './types'
@@ -20,6 +21,8 @@ function ShapeOutline({ n }: { n: NodeEl }) {
   const stroke = outlineOf(n) ?? 'none'
   const common = {
     fill: pal.fill,
+    // Pinned onto an image (a box around a button in a screenshot): see-through, so the picture shows.
+    fillOpacity: n.on ? (n.color === 'ink' ? 0 : 0.3) : undefined,
     stroke,
     strokeWidth: sw,
     strokeLinejoin: 'round' as const,
@@ -257,6 +260,9 @@ export const EdgeView = memo(function EdgeView({
       />
       <Head head={e.startHead} tip={g.start} dir={g.startDir} width={e.width} color={color} />
       <Head head={e.endHead} tip={g.end} dir={g.endDir} width={e.width} color={color} />
+      {/* A dot marks an end pinned to a spot inside an image, unless an arrowhead already does. */}
+      {e.from.spot && e.startHead === 'none' && <circle cx={g.start.x} cy={g.start.y} r={e.width + 2.5} fill={color} stroke="#fff" strokeWidth={1.5} />}
+      {e.to.spot && e.endHead === 'none' && <circle cx={g.end.x} cy={g.end.y} r={e.width + 2.5} fill={color} stroke="#fff" strokeWidth={1.5} />}
       {labelLines.length > 0 && (
         <g>
           <rect
@@ -287,5 +293,47 @@ export function SvgDefs() {
         <feDropShadow dx="0" dy="3" stdDeviation="4" floodColor="#000" floodOpacity="0.14" />
       </filter>
     </defs>
+  )
+}
+
+/** FigJam-style equal-spacing marker: a line across the gap with end caps and its size. */
+export function GapMarker({ m, zoom }: { m: GapMark; zoom: number }) {
+  const s = (n: number) => n / zoom
+  const len = Math.round(m.b - m.a)
+  const label = String(len)
+  const lw = s(8 + label.length * 6.5)
+  const lh = s(16)
+  const v = m.axis === 'y'
+  const [x1, y1, x2, y2] = v ? [m.at, m.a, m.at, m.b] : [m.a, m.at, m.b, m.at]
+  const cap = s(4)
+  const cx = (x1 + x2) / 2
+  const cy = (y1 + y2) / 2
+  const showLabel = Math.abs(m.b - m.a) * zoom > 4
+  // Label sits beside a vertical gap and below a horizontal one, so it never covers the line.
+  const lx = v ? cx + s(6) : cx - lw / 2
+  const ly = v ? cy - lh / 2 : cy + s(6)
+  return (
+    <g className="gap-mark">
+      <line x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth={s(1)} />
+      {v ? (
+        <>
+          <line x1={x1 - cap} y1={y1} x2={x1 + cap} y2={y1} strokeWidth={s(1)} />
+          <line x1={x2 - cap} y1={y2} x2={x2 + cap} y2={y2} strokeWidth={s(1)} />
+        </>
+      ) : (
+        <>
+          <line x1={x1} y1={y1 - cap} x2={x1} y2={y1 + cap} strokeWidth={s(1)} />
+          <line x1={x2} y1={y2 - cap} x2={x2} y2={y2 + cap} strokeWidth={s(1)} />
+        </>
+      )}
+      {showLabel && (
+        <>
+          <rect x={lx} y={ly} width={lw} height={lh} rx={s(3)} />
+          <text x={lx + lw / 2} y={ly + lh / 2} fontSize={s(11)} dominantBaseline="central" textAnchor="middle">
+            {label}
+          </text>
+        </>
+      )}
+    </g>
   )
 }

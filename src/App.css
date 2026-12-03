@@ -84,6 +84,10 @@
 .overlay .anchor.on {
   fill: var(--accent);
 }
+.overlay .spot-cross {
+  stroke: var(--accent);
+  pointer-events: none;
+}
 .overlay .marquee {
   fill: var(--accent);
   fill-opacity: 0.08;
@@ -93,6 +97,17 @@
 .overlay .guide {
   stroke: #e8466c;
   pointer-events: none;
+}
+.overlay .gap-mark line {
+  stroke: #e8466c;
+}
+.overlay .gap-mark rect {
+  fill: #e8466c;
+}
+.overlay .gap-mark text {
+  fill: #fff;
+  font-family: system-ui, sans-serif;
+  font-weight: 600;
 }
 .overlay {
   pointer-events: none;
