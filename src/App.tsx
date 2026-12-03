@@ -3416,7 +3416,7 @@ export default function App() {
           className={`iconbtn${physics ? ' on' : ''}`}
           aria-label="Physics"
           aria-pressed={physics}
-          title={physics ? 'Physics on: click again to stop and put every shape back where it was' : 'Physics: let shapes pull and push like a graph'}
+          title={physics ? 'Physics on: click again to stop and put every shape back where it was' : 'Physics: shapes wobble like a graph and settle into a tidy layout'}
           onClick={togglePhysics}
         >
           <Icons.physics />
