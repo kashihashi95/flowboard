@@ -1828,7 +1828,8 @@ export default function App() {
         return beginDrag({ kind: 'connect', from: { nodeId: id, textId: text, x: 0, y: 0 }, sourceId: id, cur: p, moved: false })
       }
       if (type === 'connect') {
-        return beginDrag({ kind: 'connect', from: { nodeId: id, x: 0, y: 0 }, sourceId: id, quickSide: side as Side, cur: p, moved: false })
+        // The line leaves from the side whose handle was grabbed, not whichever side faces the drop.
+        return beginDrag({ kind: 'connect', from: { nodeId: id, side: side as Side, x: 0, y: 0 }, sourceId: id, quickSide: side as Side, cur: p, moved: false })
       }
       if (type === 'segment') {
         const edge = d.edges.find((x) => x.id === id)!
