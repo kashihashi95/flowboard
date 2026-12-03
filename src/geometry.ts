@@ -547,10 +547,13 @@ export function edgeGeometry(e: EdgeEl, nodes: Map<string, NodeEl>, trunk?: numb
     const endDir = lead2.length ? norm(sub(b, p2)) : norm(sub(p2, c2))
     const s = Ls ? sub(a, mul(startDir, Ls)) : a
     const t = Le ? sub(b, mul(endDir, Le)) : b
-    const mid = {
-      x: 0.125 * p1.x + 0.375 * c1.x + 0.375 * c2.x + 0.125 * p2.x,
-      y: 0.125 * p1.y + 0.375 * c1.y + 0.375 * c2.y + 0.125 * p2.y,
-    }
+    const mid =
+      e.labelAt === undefined
+        ? {
+            x: 0.125 * p1.x + 0.375 * c1.x + 0.375 * c2.x + 0.125 * p2.x,
+            y: 0.125 * p1.y + 0.375 * c1.y + 0.375 * c2.y + 0.125 * p2.y,
+          }
+        : polylineAt(edgePolyline(e, nodes), e.labelAt)
     const into = (pts: Pt[]) => pts.map((q) => ` L${q.x},${q.y}`).join('')
     return {
       d: `M${s.x},${s.y}${into([...lead1.slice(1), ...(lead1.length ? [p1] : [])])} C${c1.x},${c1.y} ${c2.x},${c2.y} ${p2.x},${p2.y}${into([...lead2.slice(0, -1), t])}`,

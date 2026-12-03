@@ -242,10 +242,6 @@ export const EdgeView = memo(function EdgeView({
 }) {
   const g = edgeGeometry(e, nodes, trunk ?? null)
   const color = shownColor ?? strokeOf(e.color)
-  const lh = lineHeight(LABEL_FONT)
-  const labelLines = e.label && !hideLabel ? e.label.split('\n') : []
-  const lw = Math.max(...labelLines.map((l) => measure(l, LABEL_FONT)), 0) + 14
-  const lhTotal = labelLines.length * lh + 6
   return (
     <g data-edge={e.id}>
       <path d={g.d} fill="none" stroke="transparent" strokeWidth={16} data-hit="" />
@@ -263,28 +259,48 @@ export const EdgeView = memo(function EdgeView({
       {/* A dot marks an end pinned to a spot inside an image, unless an arrowhead already does. */}
       {e.from.spot && e.startHead === 'none' && <circle cx={g.start.x} cy={g.start.y} r={e.width + 2.5} fill={color} stroke="#fff" strokeWidth={1.5} />}
       {e.to.spot && e.endHead === 'none' && <circle cx={g.end.x} cy={g.end.y} r={e.width + 2.5} fill={color} stroke="#fff" strokeWidth={1.5} />}
-      {labelLines.length > 0 && (
+      {!hideLabel && e.label && <EdgeLabel e={e} at={g.mid} color={color} />}
+    </g>
+  )
+})
+
+/** A connector's label. With `stack`, it stands for that many connectors that
+ *  share a trunk and the same text: drawn once, with card edges behind it and
+ *  a count badge. `data-label` makes it draggable along its connector. */
+export function EdgeLabel({ e, at, color, stack = 1 }: { e: EdgeEl; at: Pt; color: string; stack?: number }) {
+  const lh = lineHeight(LABEL_FONT)
+  const lines = e.label.split('\n')
+  const w = Math.max(...lines.map((l) => measure(l, LABEL_FONT)), 0) + 14
+  const h = lines.length * lh + 6
+  const x = at.x - w / 2
+  const y = at.y - h / 2
+  const badge = String(stack)
+  const bw = Math.max(16, measure(badge, 10) + 8)
+  return (
+    <g data-edge={e.id} data-label="">
+      {stack > 1 &&
+        [6, 3].map((o) => (
+          <rect key={o} x={x + o} y={y - o} width={w} height={h} rx={4} fill="var(--canvas)" stroke={color} strokeOpacity={o === 3 ? 0.7 : 0.45} strokeWidth={1} />
+        ))}
+      <rect x={x} y={y} width={w} height={h} rx={4} fill="var(--canvas)" stroke={stack > 1 ? color : undefined} strokeWidth={stack > 1 ? 1.25 : undefined} />
+      <text fontFamily={FONT} fontSize={LABEL_FONT} fill={color} textAnchor="middle" dominantBaseline="central">
+        {lines.map((l, i) => (
+          <tspan key={i} x={at.x} y={at.y - ((lines.length - 1) * lh) / 2 + i * lh}>
+            {l}
+          </tspan>
+        ))}
+      </text>
+      {stack > 1 && (
         <g>
-          <rect
-            x={g.mid.x - lw / 2}
-            y={g.mid.y - lhTotal / 2}
-            width={lw}
-            height={lhTotal}
-            rx={4}
-            fill="var(--canvas)"
-          />
-          <text fontFamily={FONT} fontSize={LABEL_FONT} fill={color} textAnchor="middle" dominantBaseline="central">
-            {labelLines.map((l, i) => (
-              <tspan key={i} x={g.mid.x} y={g.mid.y - ((labelLines.length - 1) * lh) / 2 + i * lh}>
-                {l}
-              </tspan>
-            ))}
+          <rect x={x + w + 6 - bw / 2} y={y - 6 - 8} width={bw} height={16} rx={8} fill={color} />
+          <text x={x + w + 6} y={y - 6} fontFamily={FONT} fontSize={10} fontWeight={700} fill="var(--canvas)" textAnchor="middle" dominantBaseline="central">
+            {badge}
           </text>
         </g>
       )}
     </g>
   )
-})
+}
 
 export function SvgDefs() {
   return (

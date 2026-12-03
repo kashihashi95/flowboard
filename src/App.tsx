@@ -50,7 +50,8 @@ import {
   type LinkRect,
 } from './geometry'
 import { Icons, ShapeIcon } from './icons'
-import { EdgeView, GapMarker, HeadIcon, LABEL_FONT, ShapeView, strokeOf, SvgDefs } from './render'
+import { EdgeLabel, EdgeView, GapMarker, HeadIcon, LABEL_FONT, ShapeView, strokeOf, SvgDefs } from './render'
+import { labelAtFor, layoutLabels, lengthOf, pointAtLength, projectOnto, type LabelSpot } from './labels'
 import { alignAll, allRuns, autoSize, listAll, fitToText, htmlToParagraphs, linkRects, paragraphsOf, styleAllRuns, withParagraphs } from './richtext'
 import { pinFor } from './pins'
 import { AlignIcon, FloatingBar, FontSizeInput, ListIcon, RichEditor, RichToolbar } from './TextEditing'
@@ -129,11 +130,14 @@ type Drag =
   | { kind: 'connect'; from: EdgeEnd; sourceId?: string; quickSide?: Side; cur: Pt; target?: DropTarget; moved: boolean; start?: Pt }
   | { kind: 'edgeEnd'; id: string; end: 'from' | 'to'; before: Doc; target?: DropTarget }
   | { kind: 'segment'; id: string; index: number; start: Pt; before: Doc; base: Pt[]; d1: Pt; d2: Pt; moved: boolean }
+  | { kind: 'label'; spot: LabelSpot; start: Pt; grab: Pt; before: Doc; moved: boolean }
 
 interface Editing {
   kind: 'node' | 'edge'
   id: string
   text: string
+  /** A stacked label: every connector it stands for gets the new text. */
+  ids?: string[]
   /** Where a double-click opened the editor (screen point): the caret goes there
    *  instead of selecting all the text. */
   caret?: { x: number; y: number }
@@ -322,6 +326,7 @@ export default function App() {
   const fileRef = useRef<HTMLInputElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const editorRef = useRef<HTMLDivElement>(null)
+  const labelsRef = useRef<LabelSpot[]>([])
 
   const nodeMap = useMemo(() => new Map(doc.nodes.map((n) => [n.id, n])), [doc.nodes])
   // Connectors sharing an end share their trunk; routes read this while drawing.
@@ -712,12 +717,12 @@ export default function App() {
   // ---------- editing ----------
 
   const startEditing = useCallback(
-    (id: string, caret?: { x: number; y: number }) => {
+    (id: string, caret?: { x: number; y: number }, ids?: string[]) => {
       const d = docRef.current
       const n = d.nodes.find((x) => x.id === id)
       if (n) return n.kind === 'image' ? undefined : setEditing({ kind: 'node', id, text: n.text, caret })
       const e = d.edges.find((x) => x.id === id)
-      if (e) setEditing({ kind: 'edge', id, text: e.label })
+      if (e) setEditing({ kind: 'edge', id, text: e.label, ids })
     },
     [docRef, setEditing],
   )
@@ -783,9 +788,10 @@ export default function App() {
         if (!joins.length && JSON.stringify(paragraphsOf(n)) === JSON.stringify(paragraphsOf(next)) && n.h === next.h && n.w === next.w) return d
         return { nodes: d.nodes.map((x) => (x.id === n.id ? next : x)), edges: [...d.edges, ...joins] }
       }
-      const e = d.edges.find((x) => x.id === ed.id)
-      if (!e || e.label === ed.text.trim()) return d
-      return { ...d, edges: d.edges.map((x) => (x.id === e.id ? { ...x, label: ed.text.trim() } : x)) }
+      const ids = new Set(ed.ids ?? [ed.id])
+      const label = ed.text.trim()
+      if (!d.edges.some((x) => ids.has(x.id) && x.label !== label)) return d
+      return { ...d, edges: d.edges.map((x) => (ids.has(x.id) ? { ...x, label } : x)) }
     })
   }, [live, record, setEditing, docRef])
 
@@ -1844,6 +1850,13 @@ export default function App() {
         return beginDrag({ kind: 'edgeEnd', id, end: end as 'from' | 'to', before: d })
       }
     }
+    // Grabbing a label slides it along its connector (a stacked one along the shared trunk).
+    const labelEl = !shift && !e.altKey ? target.closest<SVGElement>('[data-label]') : null
+    const spot = labelEl ? labelsRef.current.find((x) => x.id === labelEl.dataset.edge) : undefined
+    if (spot) {
+      setSelection(spot.members)
+      return beginDrag({ kind: 'label', spot, start: p, grab: { x: p.x - spot.at.x, y: p.y - spot.at.y }, before: docRef.current, moved: false })
+    }
     const edgeEl = target.closest<SVGElement>('[data-edge]')
     const n = edgeEl ? undefined : hitNode(p)
     // Dragging a highlighted link phrase draws a connector out of it.
@@ -1921,6 +1934,28 @@ export default function App() {
     }
     let next: Drag = d
     switch (d.kind) {
+      case 'label': {
+        if (!d.moved && Math.hypot(p.x - d.start.x, p.y - d.start.y) * zoom < 3) return
+        const len = lengthOf(d.spot.track)
+        // Keep clear of the ends (arrowheads), and click back into the middle when near it.
+        const edge = Math.min(24, len / 4)
+        const s = Math.min(Math.max(projectOnto(d.spot.track, { x: p.x - d.grab.x, y: p.y - d.grab.y }), edge), len - edge)
+        const mid = pointAtLength(d.spot.track, len / 2)
+        const toMid = Math.hypot(pointAtLength(d.spot.track, s).x - mid.x, pointAtLength(d.spot.track, s).y - mid.y) * zoom < 8
+        const at = labelAtFor(d.spot, s, toMid)
+        live((doc) => ({
+          ...doc,
+          edges: doc.edges.map((x) => {
+            if (!at.has(x.id)) return x
+            const { labelAt: _old, ...rest } = x
+            void _old
+            const t = at.get(x.id)
+            return t === undefined ? rest : { ...rest, labelAt: t }
+          }),
+        }))
+        next = { ...d, moved: true }
+        break
+      }
       case 'pan':
         stopViewAnimation()
         setView({ ...d.view, x: d.view.x + e.clientX - d.sx, y: d.view.y + e.clientY - d.sy })
@@ -2151,6 +2186,7 @@ export default function App() {
         record(d.before)
         break
       case 'segment':
+      case 'label':
         if (d.moved) record(d.before)
         break
       case 'create': {
@@ -2214,7 +2250,9 @@ export default function App() {
   const onDoubleClick = (e: React.MouseEvent) => {
     // Touch double-taps are handled on pointer up.
     if (Date.now() - lastTouch.current < 800) return
-    openAt(e.target as Element, e.clientX, e.clientY)
+    // With the pointer captured, the event can land on the canvas itself; look at what's under it.
+    const target = e.target === svgRef.current ? (document.elementFromPoint(e.clientX, e.clientY) ?? svgRef.current) : (e.target as Element)
+    openAt(target, e.clientX, e.clientY)
   }
 
   /** Double-click or double-tap: edit what's there, or add text on empty canvas. */
@@ -2227,6 +2265,13 @@ export default function App() {
       setTool('select')
     }
     const p = toWorld(clientX, clientY)
+    // A stacked label is edited as one: the new text goes to every connector in it.
+    const label = target.closest<SVGElement>('[data-label]')
+    const spot = label ? labelsRef.current.find((x) => x.id === label.dataset.edge) : undefined
+    if (spot && spot.members.length > 1) {
+      setSelection(spot.members)
+      return startEditing(spot.id, undefined, spot.members)
+    }
     const edgeId = target.closest<SVGElement>('[data-edge]')?.dataset.edge
     if (edgeId) {
       setSelection([edgeId])
@@ -2361,6 +2406,10 @@ export default function App() {
     return out
   }, [doc.edges, nodeMap, selSet])
 
+  const labelSpots = useMemo(() => layoutLabels(doc.edges, nodeMap, hiddenJoins), [doc.edges, nodeMap, hiddenJoins])
+  labelsRef.current = labelSpots
+  const edgeById = useMemo(() => new Map(doc.edges.map((e) => [e.id, e])), [doc.edges])
+
   const shownColors = useMemo(() => (crossColors ? crossingColors(doc, nodeMap) : new Map<string, string>()), [crossColors, doc, nodeMap])
 
   const cursor =
@@ -2465,8 +2514,14 @@ export default function App() {
               <ShapeView key={n.id} n={n} hideText={editing?.kind === 'node' && editing.id === n.id} />
             ))}
             {doc.edges.filter((e) => !hiddenJoins.has(e.id)).map((e) => (
-              <EdgeView key={e.id} e={e} nodes={nodeMap} color={shownColors.get(e.id)} trunk={trunkMap.get(e.id)} hideLabel={editing?.kind === 'edge' && editing.id === e.id} />
+              <EdgeView key={e.id} e={e} nodes={nodeMap} color={shownColors.get(e.id)} trunk={trunkMap.get(e.id)} hideLabel />
             ))}
+            {/* Labels sit above every line, so a trunk never runs through one. */}
+            {labelSpots.map((l) => {
+              const e = edgeById.get(l.id)
+              if (!e || (editing?.kind === 'edge' && editing.id === l.id)) return null
+              return <EdgeLabel key={l.id} e={e} at={l.at} color={shownColors.get(e.id) ?? strokeOf(e.color)} stack={l.members.length} />
+            })}
           </g>
 
           {diffView && (
@@ -2711,6 +2766,7 @@ export default function App() {
         {editingEdge && (
           <EdgeLabelEditor
             e={editingEdge}
+            at={labelSpots.find((l) => l.id === editingEdge.id)?.at}
             nodes={nodeMap}
             view={view}
             text={editing!.text}
@@ -3505,6 +3561,7 @@ function ToolButton({
 
 function EdgeLabelEditor({
   e,
+  at,
   nodes,
   view,
   text,
@@ -3512,6 +3569,8 @@ function EdgeLabelEditor({
   onDone,
 }: {
   e: EdgeEl
+  /** Where the label is drawn (a stacked label sits on the shared trunk). */
+  at?: Pt
   nodes: Map<string, NodeEl>
   view: View
   text: string
@@ -3525,7 +3584,7 @@ function EdgeLabelEditor({
     el.select()
   }, [])
   const z = view.zoom
-  const mid = edgeGeometry(e, nodes).mid
+  const mid = at ?? edgeGeometry(e, nodes).mid
   const lh = lineHeight(LABEL_FONT)
   const lines = text.split('\n')
   const w = Math.max(...lines.map((l) => measure(l, LABEL_FONT)), 60) + 24

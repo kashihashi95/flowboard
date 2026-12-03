@@ -1867,3 +1867,8 @@ button.cloudbtn:hover:not(:disabled) {
     padding: 0 7px;
   }
 }
+
+/* Connector labels slide along their line. */
+.canvas [data-label] {
+  cursor: grab;
+}
