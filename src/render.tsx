@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import type { GapMark } from './gapsnap'
 import { edgeGeometry, headShape, lineHeight, measure, parallelogramSkew, SECTION_TITLE_SIZE, sectionTitleRect } from './geometry'
 import { linkRects, nodeLines, textOrigin } from './richtext'
 import { FONT, INK, PALETTE, type ArrowHead, type ColorKey, type EdgeEl, type NodeEl, type Pt } from './types'
@@ -287,5 +288,47 @@ export function SvgDefs() {
         <feDropShadow dx="0" dy="3" stdDeviation="4" floodColor="#000" floodOpacity="0.14" />
       </filter>
     </defs>
+  )
+}
+
+/** FigJam-style equal-spacing marker: a line across the gap with end caps and its size. */
+export function GapMarker({ m, zoom }: { m: GapMark; zoom: number }) {
+  const s = (n: number) => n / zoom
+  const len = Math.round(m.b - m.a)
+  const label = String(len)
+  const lw = s(8 + label.length * 6.5)
+  const lh = s(16)
+  const v = m.axis === 'y'
+  const [x1, y1, x2, y2] = v ? [m.at, m.a, m.at, m.b] : [m.a, m.at, m.b, m.at]
+  const cap = s(4)
+  const cx = (x1 + x2) / 2
+  const cy = (y1 + y2) / 2
+  const showLabel = Math.abs(m.b - m.a) * zoom > 4
+  // Label sits beside a vertical gap and below a horizontal one, so it never covers the line.
+  const lx = v ? cx + s(6) : cx - lw / 2
+  const ly = v ? cy - lh / 2 : cy + s(6)
+  return (
+    <g className="gap-mark">
+      <line x1={x1} y1={y1} x2={x2} y2={y2} strokeWidth={s(1)} />
+      {v ? (
+        <>
+          <line x1={x1 - cap} y1={y1} x2={x1 + cap} y2={y1} strokeWidth={s(1)} />
+          <line x1={x2 - cap} y1={y2} x2={x2 + cap} y2={y2} strokeWidth={s(1)} />
+        </>
+      ) : (
+        <>
+          <line x1={x1} y1={y1 - cap} x2={x1} y2={y1 + cap} strokeWidth={s(1)} />
+          <line x1={x2} y1={y2 - cap} x2={x2} y2={y2 + cap} strokeWidth={s(1)} />
+        </>
+      )}
+      {showLabel && (
+        <>
+          <rect x={lx} y={ly} width={lw} height={lh} rx={s(3)} />
+          <text x={lx + lw / 2} y={ly + lh / 2} fontSize={s(11)} dominantBaseline="central" textAnchor="middle">
+            {label}
+          </text>
+        </>
+      )}
+    </g>
   )
 }
