@@ -144,12 +144,13 @@ export function RichEditor({
   onDone: () => void
   /** Called as the text changes, so the shape can resize to fit. */
   onInput?: () => void
-  /** Link phrases on the board, offered when "/" is typed. */
+  /** Link phrases on the board, offered when "{" is typed. */
   links?: string[]
   /** A suggested link was inserted as a new link point with this id. */
   onLinkPicked?: (id: string) => void
 }) {
-  // Typing "/" opens a list of the board's links, narrowed by what follows it.
+  // Typing "{" opens a list of the board's links, narrowed by what follows it;
+  // closing it with "}" turns the words in between into a link.
   const [slash, setSlash] = useState<{ node: Text; at: number; query: string; index: number; x: number; y: number } | null>(null)
   const matches = slash ? matchLinks(links, slash.query) : []
 
@@ -202,24 +203,31 @@ export function RichEditor({
     const off = caret.startOffset
     let at = slash && slash.node === node ? slash.at : -1
     if (at < 0) {
-      // Only a "/" just typed at the start of a word opens the list.
+      // Only a "{" just typed at the start of a word opens the list.
       const prev = node.data[off - 2]
-      if (node.data[off - 1] === '/' && (off === 1 || /[\s([{"']/.test(prev ?? ''))) at = off - 1
+      if (node.data[off - 1] === '{' && (off === 1 || /[\s(["']/.test(prev ?? ''))) at = off - 1
     }
-    if (at < 0 || off <= at || node.data[at] !== '/') return setSlash(null)
+    if (at < 0 || off <= at || node.data[at] !== '{') return setSlash(null)
     const query = node.data.slice(at + 1, off)
-    if (query.length > 60 || /^\s/.test(query) || query.includes('/')) return setSlash(null)
+    if (query.length > 61 || /^\s/.test(query) || query.includes('{')) return setSlash(null)
+    if (query.endsWith('}')) {
+      // "{words}" becomes a link, joined to the same words elsewhere on the board.
+      const phrase = query.slice(0, -1).trim()
+      if (!phrase || phrase.includes('}')) return setSlash(null)
+      return pickLink(links.find((l) => l.toLowerCase() === phrase.toLowerCase()) ?? phrase, { node, at })
+    }
     const r = caret.getBoundingClientRect()
     const box = r.height ? r : (node.parentElement ?? editorRef.current).getBoundingClientRect()
     setSlash({ node, at, query, index: query === slash?.query ? slash.index : 0, x: box.left, y: box.bottom })
   }
 
-  const pickLink = (phrase: string) => {
+  const spaceAfterLink = useRef(false)
+  const pickLink = (phrase: string, from: { node: Text; at: number } | null = slash) => {
     const sel = window.getSelection()
-    if (!slash || !sel?.rangeCount) return
+    if (!from || !sel?.rangeCount) return
     const caret = sel.getRangeAt(0)
     const range = document.createRange()
-    range.setStart(slash.node, slash.at)
+    range.setStart(from.node, from.at)
     range.setEnd(caret.endContainer, caret.endOffset)
     range.deleteContents()
     const id = Math.random().toString(36).slice(2, 8)
@@ -227,8 +235,10 @@ export function RichEditor({
     span.className = 'linkmark'
     span.dataset.link = id
     span.textContent = phrase
-    // A space outside the link, so typing on doesn't extend it.
+    // A space outside the link, so typing on doesn't extend it (a space typed
+    // straight after is absorbed into it).
     const after = document.createTextNode(' ')
+    spaceAfterLink.current = true
     range.insertNode(after)
     range.insertNode(span)
     const r = document.createRange()
@@ -325,6 +335,10 @@ export function RichEditor({
         }}
         onKeyDown={(e) => {
           e.stopPropagation()
+          if (spaceAfterLink.current && !e.repeat) {
+            spaceAfterLink.current = false
+            if (e.key === ' ' && !e.ctrlKey && !e.metaKey) return e.preventDefault()
+          }
           if (suggest) setSuggest(null)
           const mod = e.metaKey || e.ctrlKey
           if (slash && e.key === 'Escape') {

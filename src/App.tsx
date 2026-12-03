@@ -748,7 +748,7 @@ export default function App() {
     }))
   }, [live, editingRef])
 
-  /** Links inserted from the "/" list during this edit; they get connected to their namesakes. */
+  /** Links inserted from the "{" list (or typed as {words}) during this edit; they get connected to their namesakes. */
   const pickedLinks = useRef(new Set<string>())
 
   const finishEditing = useCallback(() => {
@@ -2313,7 +2313,7 @@ export default function App() {
 
   const editingNode = editing?.kind === 'node' ? nodeMap.get(editing.id) : undefined
   const editingId = editingNode?.id
-  // The board's link phrases, for the "/" list (worked out once per edit).
+  // The board's link phrases, for the "{" list (worked out once per edit).
   const boardPhrases = useMemo(() => {
     if (!editingId) return []
     const seen = new Map<string, string>()
