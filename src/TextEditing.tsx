@@ -250,6 +250,29 @@ export function RichEditor({
     onInput?.()
   }
 
+  // Each keystroke sends a soft glow through the shape, a new color each time.
+  const glow = useRef<{ hue: number; anim?: Animation }>({ hue: Math.random() * 360 })
+  const pulse = () => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+    const shape = document.querySelector<SVGGElement>(`.canvas [data-node="${CSS.escape(n.id)}"]`)
+    if (!shape?.animate) return
+    const g = glow.current
+    // Golden-angle steps keep neighbouring keystrokes clearly different colors.
+    g.hue = (g.hue + 137.5) % 360
+    const c = (a: number) => `hsla(${g.hue.toFixed(0)}, 90%, 62%, ${a})`
+    const r = 10 / view.zoom
+    g.anim?.cancel()
+    g.anim = shape.animate(
+      [
+        { filter: `drop-shadow(0 0 ${r * 0.3}px ${c(0.4)}) drop-shadow(0 0 ${r * 0.8}px ${c(0.25)})` },
+        { filter: `drop-shadow(0 0 ${r * 0.4}px ${c(0.85)}) drop-shadow(0 0 ${r}px ${c(0.55)})`, offset: 0.2 },
+        { filter: `drop-shadow(0 0 ${r * 0.6}px ${c(0)}) drop-shadow(0 0 ${r * 1.6}px ${c(0)})` },
+      ],
+      { duration: 700, easing: 'ease-out' },
+    )
+  }
+  useEffect(() => () => glow.current.anim?.cancel(), [])
+
   useLayoutEffect(() => {
     const el = editorRef.current!
     el.innerHTML = paragraphsToHtml(paragraphsOf(n))
@@ -310,6 +333,7 @@ export function RichEditor({
           onDone()
         }}
         onInput={() => {
+          pulse()
           trackSlash()
           onInput?.()
         }}
