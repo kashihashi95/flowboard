@@ -32,6 +32,29 @@ export const rectFromPoints = (a: Pt, b: Pt): Rect => ({
 export const intersects = (a: Rect, b: Rect) =>
   a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
 
+/** Does any part of the line through `pts` fall inside r? */
+export function polylineHitsRect(pts: Pt[], r: Rect): boolean {
+  const x0 = r.x, x1 = r.x + r.w, y0 = r.y, y1 = r.y + r.h
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i]
+    if (a.x >= x0 && a.x <= x1 && a.y >= y0 && a.y <= y1) return true
+    if (i === 0) continue
+    // Clip segment a-b against r (Liang-Barsky).
+    const b = pts[i - 1]
+    const dx = b.x - a.x, dy = b.y - a.y
+    let lo = 0, hi = 1
+    const edge = (p: number, q: number) => {
+      if (Math.abs(p) < 1e-9) return q >= 0
+      const t = q / p
+      if (p < 0) { if (t > hi) return false; if (t > lo) lo = t }
+      else { if (t < lo) return false; if (t < hi) hi = t }
+      return true
+    }
+    if (edge(-dx, a.x - x0) && edge(dx, x1 - a.x) && edge(-dy, a.y - y0) && edge(dy, y1 - a.y) && lo <= hi) return true
+  }
+  return false
+}
+
 export const contains = (r: Rect, p: Pt, margin = 0) =>
   p.x >= r.x - margin && p.x <= r.x + r.w + margin && p.y >= r.y - margin && p.y <= r.y + r.h + margin
 
