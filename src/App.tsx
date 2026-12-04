@@ -106,6 +106,9 @@ import { snapGaps, type GapMark } from './gapsnap'
 import { CtrlMenu, useCtrlHoldMenu } from './ctrlmenu'
 import MARKDOWN_GUIDE from '../FLOWBOARD-MARKDOWN.md?raw'
 import './App.css'
+import { AestheticLayer } from './aesthetic/AestheticLayer'
+import { AestheticPanel } from './aesthetic/AestheticPanel'
+import './aesthetic/aesthetic.css'
 
 type Tool = 'select' | 'hand' | 'connector' | ShapeKind
 
@@ -321,7 +324,7 @@ export default function App() {
   const simRef = useRef(newSim())
   const [spaceDown, setSpaceDown] = useState(false)
   const spaceRef = useRef(false)
-  const [popover, setPopover] = useState<'color' | 'outline' | 'shape' | 'align' | 'startHead' | 'endHead' | 'menu' | 'help' | 'endShape' | 'workspace' | 'diff' | 'timeline' | null>(null)
+  const [popover, setPopover] = useState<'color' | 'outline' | 'shape' | 'align' | 'startHead' | 'endHead' | 'menu' | 'help' | 'endShape' | 'workspace' | 'diff' | 'timeline' | 'aesthetic' | null>(null)
   const [exportScope, setExportScope] = useState<ExportScope | null>(null)
   const [toast, setToast] = useState<string | null>(null)
   const clipboard = useRef<{ doc: Doc; pastes: number } | null>(null)
@@ -2848,6 +2851,7 @@ export default function App() {
           backgroundPosition: `${view.x}px ${view.y}px`,
         }}
       >
+        <AestheticLayer view={view} gridSize={gridSize} />
         <svg
           ref={svgRef}
           className="canvas"
@@ -3771,6 +3775,14 @@ export default function App() {
         >
           Flow
         </button>
+        <button
+          className={`textbtn barbtn${popover === 'aesthetic' ? ' on' : ''}`}
+          aria-expanded={popover === 'aesthetic'}
+          title="Aesthetic: typing effects and the board's background"
+          onClick={() => setPopover(popover === 'aesthetic' ? null : 'aesthetic')}
+        >
+          Aesthetic
+        </button>
         <span className="sep" />
         <button className={`iconbtn keep${searchOpen ? ' on' : ''}`} aria-label="Find on the board" aria-pressed={searchOpen} title={`Find on the board (${MOD}+F)`} onClick={() => (searchOpen ? closeSearch() : openSearch())}>
           <Icons.search />
@@ -3825,6 +3837,7 @@ export default function App() {
         </>
       )}
 
+      {popover === 'aesthetic' && <AestheticPanel />}
       {popover === 'help' && <HelpPanel touch={coarse} onClose={() => setPopover(null)} />}
       {popover === 'workspace' && (
         <WorkspacePanel

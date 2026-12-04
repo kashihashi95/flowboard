@@ -1,0 +1,171 @@
+/* ---------- Aesthetic: typing waves and live backgrounds ---------- */
+
+/* The stage stacks its own layers, so the effect canvases sit between its color and the board. */
+.stage {
+  isolation: isolate;
+}
+.stage.livebg {
+  background-image: none;
+}
+.aes-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.aesmenu {
+  right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+  width: min(364px, calc(100% - 24px));
+  max-height: calc(100% - 90px);
+  overflow: auto;
+  padding: 12px 14px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  font: 13px var(--font-ui);
+  color: var(--fg);
+  z-index: 6;
+}
+.aeshead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.aeshead b {
+  font-size: 14px;
+}
+.aestabs,
+.aesmenu .seg {
+  display: flex;
+  background: var(--panel-2);
+  border-radius: 8px;
+  padding: 2px;
+}
+.aestabs button,
+.aesmenu .seg button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  border-radius: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.aestabs button {
+  padding: 4px 12px;
+}
+.aesmenu .seg button {
+  flex: 1;
+  padding: 4px 3px;
+}
+.aestabs button[aria-selected='true'],
+.aesmenu .seg button[aria-checked='true'] {
+  background: var(--panel);
+  box-shadow: 0 0 0 1px var(--line);
+  font-weight: 600;
+}
+.aesgroup {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 0 0 6px;
+}
+.aesgrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.aesopt {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: inherit;
+  border-radius: 10px;
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+.aesopt canvas {
+  display: block;
+  width: 100%;
+  height: 54px;
+  border-bottom: 1px solid var(--line);
+}
+.aesopt.wide {
+  grid-column: 1 / -1;
+}
+.aesopt .row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  font-weight: 600;
+}
+.aesopt .dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1.5px solid var(--muted);
+  flex: none;
+}
+.aesopt:hover {
+  border-color: var(--muted);
+}
+.aesopt[aria-checked='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.aesopt[aria-checked='true'] .dot {
+  border-color: var(--accent);
+  background: radial-gradient(circle, var(--accent) 0 3.4px, transparent 4px);
+}
+.aesopt .tag {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.aesdesc {
+  margin: 10px 0 0;
+  color: var(--muted);
+  line-height: 1.4;
+  /* Always four lines tall: the popup is pinned at the bottom, so a description that changed
+     its height on hover would move the cards under the pointer and make them flicker. */
+  height: 5.6em;
+  overflow: hidden;
+}
+.aestune {
+  margin: 10px 0 0;
+  padding: 10px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  min-width: 0;
+}
+.aestune.dim {
+  opacity: 0.45;
+}
+.aestune .field {
+  display: grid;
+  grid-template-columns: 54px 1fr;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.aestune .field > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.aestune .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
