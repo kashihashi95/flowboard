@@ -30,7 +30,7 @@ export const EFFECTS: { id: TypingEffect; name: string; tag?: string; desc: stri
 
 export const BACKGROUNDS: { id: Background; name: string; tag?: string; desc: string }[] = [
   { id: 'dots', name: 'Dots', tag: 'classic', desc: 'The plain dotted board.' },
-  { id: 'koi', name: 'Koi pond', desc: 'Clear water over river stones, with koi swimming underneath. Each key makes a real ripple that bends the stones and the fish, and carries that key’s color.' },
+  { id: 'koi', name: 'Koi pond', desc: 'Koi swimming over river stones. Each key makes a real ripple in its color that bends the stones and the fish.' },
   { id: 'pixel', name: 'Pixel koi pond', desc: 'The same pond and koi drawn as pixel art: big square pixels and fewer colors.' },
   { id: 'lake', name: 'Sky lake', desc: 'Still water mirroring the sky: stars in the dark theme, morning clouds in the light one. Each wave bends the reflection.' },
 ]

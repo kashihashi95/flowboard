@@ -137,7 +137,10 @@
   margin: 10px 0 0;
   color: var(--muted);
   line-height: 1.4;
-  min-height: 2.8em;
+  /* Always four lines tall: the popup is pinned at the bottom, so a description that changed
+     its height on hover would move the cards under the pointer and make them flicker. */
+  height: 5.6em;
+  overflow: hidden;
 }
 .aestune {
   margin: 10px 0 0;
