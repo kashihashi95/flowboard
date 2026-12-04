@@ -3,6 +3,7 @@ import { lineHeight, textBox } from './geometry'
 import { defaultAlign, paragraphsOf, paragraphsToHtml } from './richtext'
 import { textColorOf } from './render'
 import { TEXT_COLORS, type NodeEl, type View } from './types'
+import { getAesthetic, sendKeystroke } from './aesthetic/settings'
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 const MOD = isMac ? '⌘' : 'Ctrl'
@@ -250,15 +251,23 @@ export function RichEditor({
     onInput?.()
   }
 
-  // Each keystroke sends a soft glow through the shape, a new color each time.
+  // Each keystroke gets a new color: the shape glows with it, sends a wave of it
+  // across the board, or both, as chosen under Aesthetic.
   const glow = useRef<{ hue: number; anim?: Animation }>({ hue: Math.random() * 360 })
   const pulse = () => {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
-    const shape = document.querySelector<SVGGElement>(`.canvas [data-node="${CSS.escape(n.id)}"]`)
-    if (!shape?.animate) return
+    const a = getAesthetic()
+    if (a.effect === 'off') return
     const g = glow.current
     // Golden-angle steps keep neighbouring keystrokes clearly different colors.
     g.hue = (g.hue + 137.5) % 360
+    if (a.effect !== 'glow') {
+      const round = n.kind === 'rounded' || n.kind === 'ellipse'
+      sendKeystroke({ x: n.x, y: n.y, w: n.w, h: n.h, radius: round ? Math.min(n.w, n.h) / 2 : 6, hue: g.hue })
+      if (!a.glow) return
+    }
+    const shape = document.querySelector<SVGGElement>(`.canvas [data-node="${CSS.escape(n.id)}"]`)
+    if (!shape?.animate) return
     const c = (a: number) => `hsla(${g.hue.toFixed(0)}, 90%, 62%, ${a})`
     const r = 10 / view.zoom
     g.anim?.cancel()
