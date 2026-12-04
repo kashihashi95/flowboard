@@ -421,7 +421,7 @@ export function RichEditor({
               </button>
             ))
           ) : (
-            <div className="slash-empty">{links.length ? 'No links match' : 'No links on the board yet. Select words and press ' + MOD + '+Shift+K to make one.'}</div>
+            <div className="slash-empty">{links.length ? 'No links match' : 'No links on the board yet. Finish with } to make these words one, or select words and press ' + MOD + '+Shift+K.'}</div>
           )}
         </div>
       )}
